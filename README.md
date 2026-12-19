@@ -1,50 +1,37 @@
-# StageVerge — Interactive Project Marketplace & Code Explorer
+# StageVerge — WhatsApp Payment & Gated Code Delivery
 
-Animated white-and-blue **Next.js** frontend for **stageverge.com** with **Razorpay Standard Checkout** integration and a ready-to-deploy Cloudflare Worker backend.
+Animated white-and-blue **Next.js** marketplace for **`stageverge.com`**.
 
-## Features
+## How the Payment → Delivery Flow Works
 
-- **Animated white-and-blue UI** powered by `framer-motion` and `lucide-react` (`#ffffff` to `#0f2a5e`).
-- **Interactive Hero Workbench**: Click any file inside the hero preview to inspect syntax-highlighted code immediately.
-- **Filterable Project Catalog**: Animated category pills, instant search across titles/stack/filenames, sorting, and `INR` / `USD` currency toggle (defaulting to `INR` for Razorpay).
-- **Razorpay Checkout → Unlock Code → File Explorer**:
-  - Live mode (when `NEXT_PUBLIC_RAZORPAY_API_BASE` is configured): creates a Razorpay order via the Worker backend, opens the official white-and-blue Razorpay Standard Checkout modal (`UPI`, `Cards`, `Netbanking`, `Wallets`), verifies the HMAC-SHA256 signature on the server, and unlocks the project with its saved Payment ID receipt.
-  - Preview mode (before backend env vars are configured on GitHub Pages): lets visitors test the full unlock flow safely with zero real charges.
-  - Promo code `STAGE20` applies a 20% discount (enforced server-side in `worker.js` too).
-- **Full Project File Explorer & ZIP Export**: Browse every unlocked file, copy code, download individual files, or export a real `.zip` archive generated in the browser (`lib/zip.ts`).
+1. **Preview:** Visitors explore project details, milestones, tech stack, full file tree, and the first 6 preview lines of each file. Full code stays **locked**.
+2. **Pay via WhatsApp:** The buyer enters their name, email/WhatsApp number, optional UPI Transaction ID / UTR (and optional promo code `STAGE20`), and clicks **Send payment proof on WhatsApp**.
+   - Opens `wa.me` with a pre-filled structured message containing the Order Ref ID (`SV-...`), project title, amount, and buyer details.
+   - Marks the order as **Pending Verification** in the buyer's browser — **code remains locked**.
+3. **Code Delivered Only After Payment Received:** Once you receive and verify the payment screenshot / UTR on WhatsApp, reply with either:
+   - The **Delivery Unlock Code** (so the buyer unlocks the explorer & `.zip` export right on `stageverge.com`), **or**
+   - Your private project `.zip` / GitHub repository invite directly on WhatsApp.
 
-## Connecting Live / Test Razorpay Payments
+## Owner Setup (Configure Your WhatsApp & UPI)
 
-Never place `RAZORPAY_KEY_SECRET` in frontend code or GitHub Pages environment variables.
-
-1. **Deploy the included Cloudflare Worker backend**:
-   ```bash
-   cd backend/razorpay-server
-   npx wrangler secret put RAZORPAY_KEY_ID
-   npx wrangler secret put RAZORPAY_KEY_SECRET
-   npx wrangler secret put RAZORPAY_WEBHOOK_SECRET
-   npx wrangler deploy
-   ```
-2. **Copy `.env.example` to `.env.local`** (or configure GitHub Actions secrets/vars for the build):
+1. Copy `.env.example` to `.env.local` (or set as GitHub Actions build variables):
    ```env
-   NEXT_PUBLIC_RAZORPAY_KEY_ID=rzp_test_...
-   NEXT_PUBLIC_RAZORPAY_API_BASE=https://stageverge-razorpay.<your-subdomain>.workers.dev
+   NEXT_PUBLIC_WHATSAPP_NUMBER=919876543210
+   NEXT_PUBLIC_UPI_ID=yourname@upi
+   NEXT_PUBLIC_PAYMENT_PAYEE_NAME=StageVerge
    ```
-3. **Optional webhook**: Point Razorpay Dashboard → **Webhooks** to `https://<worker-url>/webhook` for `payment.captured`.
+2. **Generate Delivery Unlock Codes** (run locally, never commit plaintext codes):
+   ```bash
+   node scripts/generate-unlock-code.mjs research-assistant SV-AI-2026
+   ```
+   Put only the **SHA-256 hash** into `NEXT_PUBLIC_UNLOCK_HASHES` (JSON object mapping `projectId -> hash`), and send the plaintext code on WhatsApp **only after payment is received**.
+   *(For maximum security on commercial repos, host paid source archives on a private server/repo and deliver signed links after payment rather than bundling paid source code in static frontend JS.)*
 
-## Local development
+## Local Build & Deploy
 
 ```bash
 npm install
-npm run dev
-```
-
-Build static export (`out/`):
-
-```bash
 npm run build
 ```
 
-## Deployment
-
-Pushes to `master` trigger `.github/workflows/static.yml`, which builds `./out` and deploys directly to GitHub Pages at **`stageverge.com`**.
+Pushes to `master` deploy automatically to **`https://stageverge.com/`** via `.github/workflows/static.yml`.

@@ -4,11 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import {
   CheckCircle2,
-  CreditCard,
   Download,
   FolderOpen,
+  KeyRound,
   Library,
   LockOpen,
+  MessageCircle,
   Search,
   Sparkles,
   X,
@@ -19,19 +20,19 @@ import {
   type ProjectCategory,
   type ProjectItem,
 } from "@/lib/projects";
+import type { OrderRecord } from "@/lib/whatsapp";
 import { BrandLogo } from "@/components/BrandLogo";
 import { HeroSection } from "@/components/HeroSection";
 import { ProjectCard } from "@/components/ProjectCard";
 import {
   ProjectWorkspaceModal,
-  type UnlockRecord,
   type WorkspaceTab,
 } from "@/components/ProjectWorkspaceModal";
 import { LibraryDrawer } from "@/components/LibraryDrawer";
 import { DatasetSection } from "@/components/DatasetSection";
 import { FaqSection } from "@/components/FaqSection";
 
-const UNLOCK_STORAGE_KEY = "stageverge_unlocked_projects_v2";
+const ORDERS_STORAGE_KEY = "stageverge_whatsapp_orders_v1";
 
 interface ToastItem {
   id: number;
@@ -52,7 +53,7 @@ export default function HomePage() {
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState<"featured" | "price-asc" | "price-desc" | "files">("featured");
   const [currency, setCurrency] = useState<"USD" | "INR">("INR");
-  const [unlockMap, setUnlockMap] = useState<Record<string, UnlockRecord>>({});
+  const [orderMap, setOrderMap] = useState<Record<string, OrderRecord>>({});
   const [modalProject, setModalProject] = useState<ProjectItem | null>(null);
   const [modalTab, setModalTab] = useState<WorkspaceTab>("overview");
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -60,11 +61,11 @@ export default function HomePage() {
 
   useEffect(() => {
     try {
-      const saved = window.localStorage.getItem(UNLOCK_STORAGE_KEY);
+      const saved = window.localStorage.getItem(ORDERS_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          setUnlockMap(parsed as Record<string, UnlockRecord>);
+          setOrderMap(parsed as Record<string, OrderRecord>);
         }
       }
     } catch {
@@ -72,37 +73,48 @@ export default function HomePage() {
     }
   }, []);
 
+  function persistOrders(next: Record<string, OrderRecord>) {
+    setOrderMap(next);
+    try {
+      window.localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore quota errors
+    }
+  }
+
   function notify(message: string) {
     const id = Date.now() + Math.floor(Math.random() * 1000);
     setToasts((prev) => [...prev.slice(-2), { id, message }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3000);
+    }, 3200);
   }
 
-  function unlockProject(record: UnlockRecord) {
-    setUnlockMap((prev) => {
-      const next = { ...prev, [record.projectId]: record };
-      try {
-        window.localStorage.setItem(UNLOCK_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore quota errors
-      }
-      return next;
-    });
+  function markPending(record: OrderRecord) {
+    persistOrders({ ...orderMap, [record.projectId]: record });
   }
 
-  function resetDemoLocks() {
-    setUnlockMap({});
+  function unlockProject(record: OrderRecord) {
+    persistOrders({ ...orderMap, [record.projectId]: record });
+  }
+
+  function resetOrders() {
+    setOrderMap({});
     try {
-      window.localStorage.removeItem(UNLOCK_STORAGE_KEY);
+      window.localStorage.removeItem(ORDERS_STORAGE_KEY);
     } catch {
       // ignore
     }
-    notify("Unlocks reset. You can test the Razorpay flow again.");
+    notify("Local orders cleared.");
   }
 
-  const unlockedIds = useMemo(() => Object.keys(unlockMap), [unlockMap]);
+  const unlockedIds = useMemo(
+    () =>
+      Object.values(orderMap)
+        .filter((o) => o.status === "unlocked")
+        .map((o) => o.projectId),
+    [orderMap],
+  );
 
   const totalFiles = useMemo(
     () => PROJECTS.reduce((acc, p) => acc + p.files.length, 0),
@@ -146,10 +158,7 @@ export default function HomePage() {
     return list;
   }, [category, onlyUnlocked, unlockedIds, query, sortBy]);
 
-  const unlockedProjects = useMemo(
-    () => PROJECTS.filter((p) => unlockedIds.includes(p.id)),
-    [unlockedIds],
-  );
+  const activeOrdersCount = useMemo(() => Object.keys(orderMap).length, [orderMap]);
 
   function openWorkspace(project: ProjectItem, tab: WorkspaceTab) {
     setModalProject(project);
@@ -200,8 +209,8 @@ export default function HomePage() {
                 onClick={() => setLibraryOpen(true)}
               >
                 <Library size={15} aria-hidden="true" />
-                My library
-                <span className="count-pill">{unlockedIds.length}</span>
+                My orders
+                <span className="count-pill">{activeOrdersCount}</span>
               </button>
             </div>
           </div>
@@ -241,17 +250,17 @@ export default function HomePage() {
                   {
                     icon: FolderOpen,
                     title: "1. Preview the project structure",
-                    copy: "Browse milestones, tech stack, architecture flow, full file tree, and preview lines before unlocking.",
+                    copy: "Browse milestones, tech stack, architecture flow, full file tree, and preview lines before ordering.",
                   },
                   {
-                    icon: CreditCard,
-                    title: "2. Pay securely with Razorpay",
-                    copy: "Supports UPI, Cards, Netbanking, and Wallets in INR or USD with HMAC-SHA256 server verification (promo: STAGE20).",
+                    icon: MessageCircle,
+                    title: "2. Send payment via WhatsApp",
+                    copy: "Pay via UPI and tap WhatsApp to share your Order Ref ID and screenshot. Status stays Pending while we verify.",
                   },
                   {
-                    icon: Download,
-                    title: "3. Inspect code & export .zip",
-                    copy: "Read syntax-highlighted files in the explorer, copy modules, download single files, or export the whole repository.",
+                    icon: KeyRound,
+                    title: "3. Code delivered after receipt",
+                    copy: "Only after payment is received do we send your Delivery Unlock Code (or private ZIP) to access all files.",
                   },
                 ].map(({ icon: Icon, title, copy }, idx) => (
                   <motion.article
@@ -386,22 +395,26 @@ export default function HomePage() {
               ) : (
                 <motion.div layout className="grid-3">
                   <AnimatePresence mode="popLayout">
-                    {filteredProjects.map((project, idx) => (
-                      <ProjectCard
-                        key={project.id}
-                        project={project}
-                        currency={currency}
-                        unlocked={unlockedIds.includes(project.id)}
-                        index={idx}
-                        onOpenOverview={() => openWorkspace(project, "overview")}
-                        onOpenFiles={() =>
-                          openWorkspace(
-                            project,
-                            unlockedIds.includes(project.id) ? "files" : "checkout",
-                          )
-                        }
-                      />
-                    ))}
+                    {filteredProjects.map((project, idx) => {
+                      const rec = orderMap[project.id];
+                      const status = rec ? rec.status : "locked";
+                      return (
+                        <ProjectCard
+                          key={project.id}
+                          project={project}
+                          currency={currency}
+                          status={status}
+                          index={idx}
+                          onOpenOverview={() => openWorkspace(project, "overview")}
+                          onOpenAction={() =>
+                            openWorkspace(
+                              project,
+                              status === "unlocked" ? "files" : "payment",
+                            )
+                          }
+                        />
+                      );
+                    })}
                   </AnimatePresence>
                 </motion.div>
               )}
@@ -417,20 +430,20 @@ export default function HomePage() {
               <div className="cta-panel">
                 <div className="cta-ring" aria-hidden="true" />
                 <div style={{ position: "relative" }}>
-                  <h2>Ready to inspect your first unlocked repo?</h2>
+                  <h2>Order safely via WhatsApp — delivered after payment</h2>
                   <p>
-                    Open any project workspace, run the demo payment flow, verify every file
-                    in the built-in code viewer, and export a real `.zip` archive straight from your browser.
+                    Preview every project structure up front. Send payment confirmation on WhatsApp,
+                    and once payment is received, unlock all files and export the `.zip` archive.
                   </p>
                 </div>
                 <div className="cta-actions">
                   <button
                     type="button"
                     className="btn btn-white"
-                    onClick={() => openWorkspace(PROJECTS[0], unlockedIds.includes(PROJECTS[0].id) ? "files" : "checkout")}
+                    onClick={() => openWorkspace(PROJECTS[0], unlockedIds.includes(PROJECTS[0].id) ? "files" : "payment")}
                   >
-                    <Sparkles size={16} aria-hidden="true" />
-                    {unlockedIds.includes(PROJECTS[0].id) ? "Open unlocked code" : "Pay with Razorpay"}
+                    <MessageCircle size={16} aria-hidden="true" />
+                    {unlockedIds.includes(PROJECTS[0].id) ? "Open unlocked code" : "Pay via WhatsApp"}
                   </button>
                   <button
                     type="button"
@@ -438,7 +451,7 @@ export default function HomePage() {
                     onClick={() => setLibraryOpen(true)}
                   >
                     <Library size={16} aria-hidden="true" />
-                    Open my library
+                    View my orders
                   </button>
                 </div>
               </div>
@@ -469,19 +482,21 @@ export default function HomePage() {
           project={modalProject}
           initialTab={modalTab}
           currency={currency}
-          unlockRecord={modalProject ? unlockMap[modalProject.id] ?? null : null}
+          orderRecord={modalProject ? orderMap[modalProject.id] ?? null : null}
           onClose={() => setModalProject(null)}
+          onMarkPending={markPending}
           onUnlock={unlockProject}
           onNotify={notify}
         />
 
         <LibraryDrawer
           open={libraryOpen}
-          unlockedProjects={unlockedProjects}
-          unlockMap={unlockMap}
+          projects={PROJECTS}
+          orderMap={orderMap}
           onClose={() => setLibraryOpen(false)}
           onOpenProject={(project) => openWorkspace(project, "files")}
-          onResetAll={resetDemoLocks}
+          onOpenUnlock={(project) => openWorkspace(project, "payment")}
+          onResetAll={resetOrders}
           onNotify={notify}
         />
 

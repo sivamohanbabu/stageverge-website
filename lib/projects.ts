@@ -1077,9 +1077,9 @@ export const FAQS = [
       "Once your payment completes, the project unlocks instantly in your workspace. You can browse every folder and file in the built-in File Explorer, inspect syntax-highlighted code, copy individual snippets, download single files, or export the entire project as a .zip bundle.",
   },
   {
-    question: "How does Razorpay payment verification work?",
+    question: "How does WhatsApp payment and code delivery work?",
     answer:
-      "The frontend loads Razorpay Standard Checkout (UPI, Cards, Netbanking, Wallets in INR or USD) and talks to the included Cloudflare Worker backend (backend/razorpay-server/worker.js) to create orders with server-side pricing and verify HMAC-SHA256 signatures before unlocking files. Until NEXT_PUBLIC_RAZORPAY_API_BASE is configured on the build, the checkout runs in a safe simulated preview mode with no real charges.",
+      "Select a project, enter your name and contact details, and send your payment details/screenshot on WhatsApp with the generated Order Ref ID. Your order stays Pending while we verify payment receipt. Only after payment is received do we send your Delivery Unlock Code (or private ZIP/repo link) so you can inspect and download all files.",
   },
   {
     question: "Where are my unlocked demo projects saved?",

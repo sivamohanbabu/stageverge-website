@@ -1,63 +1,63 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertCircle,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
-  CreditCard,
   Download,
   FileCode2,
   FolderArchive,
   FolderOpen,
+  KeyRound,
   Layers,
   Lock,
   LockOpen,
+  MessageCircle,
   ShieldCheck,
   Sparkles,
   X,
 } from "lucide-react";
 import { formatPrice, type ProjectItem } from "@/lib/projects";
 import {
-  createRazorpayOrder,
-  isRazorpayLiveConfigured,
-  openRazorpayCheckout,
-  verifyRazorpayPayment,
-} from "@/lib/razorpay";
+  buildWhatsAppMessage,
+  buildWhatsAppUrl,
+  generateOrderRef,
+  isWhatsAppConfigured,
+  verifyDeliveryCode,
+  WHATSAPP_CONFIG,
+  type OrderRecord,
+} from "@/lib/whatsapp";
 import { triggerFileDownload, triggerZipDownload } from "@/lib/zip";
 import { CodeViewer } from "./CodeViewer";
 
-export type WorkspaceTab = "overview" | "files" | "checkout";
-
-export interface UnlockRecord {
-  projectId: string;
-  paymentId: string;
-  orderId: string;
-  unlockedAt: string;
-  mode: "razorpay" | "demo";
-}
+export type WorkspaceTab = "overview" | "files" | "payment";
 
 export function ProjectWorkspaceModal({
   project,
   initialTab,
   currency,
-  unlockRecord,
+  orderRecord,
   onClose,
+  onMarkPending,
   onUnlock,
   onNotify,
 }: {
   project: ProjectItem | null;
   initialTab: WorkspaceTab;
   currency: "USD" | "INR";
-  unlockRecord: UnlockRecord | null;
+  orderRecord: OrderRecord | null;
   onClose: () => void;
-  onUnlock: (record: UnlockRecord) => void;
+  onMarkPending: (record: OrderRecord) => void;
+  onUnlock: (record: OrderRecord) => void;
   onNotify: (message: string) => void;
 }) {
-  const unlocked = Boolean(unlockRecord);
-  const liveRazorpay = isRazorpayLiveConfigured();
+  const unlocked = orderRecord?.status === "unlocked";
+  const pending = orderRecord?.status === "pending";
+  const waConfigured = isWhatsAppConfigured();
 
   const [tab, setTab] = useState<WorkspaceTab>(initialTab);
   const [selectedPath, setSelectedPath] = useState<string>("");
@@ -65,8 +65,11 @@ export function ProjectWorkspaceModal({
   const [promoInput, setPromoInput] = useState("");
   const [promoApplied, setPromoApplied] = useState(false);
   const [buyerName, setBuyerName] = useState("");
-  const [buyerEmail, setBuyerEmail] = useState("");
-  const [paying, setPaying] = useState(false);
+  const [buyerContact, setBuyerContact] = useState("");
+  const [utrRef, setUtrRef] = useState("");
+  const [orderRef, setOrderRef] = useState("");
+  const [unlockInput, setUnlockInput] = useState("");
+  const [verifying, setVerifying] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -74,10 +77,15 @@ export function ProjectWorkspaceModal({
     setSelectedPath(project?.files[0]?.path ?? "");
     setCopiedPath(null);
     setPromoInput("");
-    setPromoApplied(false);
-    setPaying(false);
+    setPromoApplied(orderRecord?.promoApplied ?? false);
+    setBuyerName(orderRecord?.buyerName ?? "");
+    setBuyerContact(orderRecord?.buyerContact ?? "");
+    setUtrRef(orderRecord?.utrRef ?? "");
+    setOrderRef(orderRecord?.orderRef ?? (project ? generateOrderRef(project.id) : ""));
+    setUnlockInput("");
+    setVerifying(false);
     setErrorMsg(null);
-  }, [project, initialTab]);
+  }, [project, initialTab, orderRecord?.orderRef]);
 
   useEffect(() => {
     if (!project) return;
@@ -88,25 +96,41 @@ export function ProjectWorkspaceModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [project, onClose]);
 
+  const baseUsd = project?.priceUsd ?? 0;
+  const baseInr = project?.priceInr ?? 0;
+  const discountUsd = promoApplied ? Math.round(baseUsd * 0.2) : 0;
+  const discountInr = promoApplied ? Math.round(baseInr * 0.2) : 0;
+  const finalUsd = baseUsd - discountUsd;
+  const finalInr = baseInr - discountInr;
+  const amountLabel = formatPrice(finalUsd, finalInr, currency);
+
+  const waMessage = useMemo(() => {
+    if (!project) return "";
+    return buildWhatsAppMessage({
+      orderRef: orderRef || "SV-ORDER",
+      projectTitle: project.title,
+      amountLabel,
+      currency,
+      promoApplied,
+      buyerName: buyerName.trim(),
+      buyerContact: buyerContact.trim(),
+      utrRef: utrRef.trim(),
+    });
+  }, [project, orderRef, amountLabel, currency, promoApplied, buyerName, buyerContact, utrRef]);
+
   if (!project) return null;
 
   const activeFile =
     project.files.find((f) => f.path === selectedPath) ?? project.files[0];
 
-  const baseUsd = project.priceUsd;
-  const baseInr = project.priceInr;
-  const discountUsd = promoApplied ? Math.round(baseUsd * 0.2) : 0;
-  const discountInr = promoApplied ? Math.round(baseInr * 0.2) : 0;
-  const finalUsd = baseUsd - discountUsd;
-  const finalInr = baseInr - discountInr;
-
-  async function handleCopy() {
-    if (!unlocked) return;
+  async function handleCopyText(text: string, label: string, key?: string) {
     try {
-      await navigator.clipboard.writeText(activeFile.content);
-      setCopiedPath(activeFile.path);
-      onNotify(`Copied ${activeFile.path}`);
-      window.setTimeout(() => setCopiedPath(null), 1800);
+      await navigator.clipboard.writeText(text);
+      if (key) {
+        setCopiedPath(key);
+        window.setTimeout(() => setCopiedPath(null), 1800);
+      }
+      onNotify(`Copied ${label}`);
     } catch {
       onNotify("Clipboard unavailable in this browser.");
     }
@@ -142,85 +166,66 @@ export function ProjectWorkspaceModal({
     }
   }
 
-  async function handleRazorpayCheckout() {
-    if (!project || paying) return;
-    setErrorMsg(null);
-    setPaying(true);
-
-    try {
-      if (liveRazorpay) {
-        const order = await createRazorpayOrder({
-          projectId: project.id,
-          currency,
-          promoCode: promoApplied ? "STAGE20" : undefined,
-        });
-
-        await openRazorpayCheckout({
-          order,
-          projectTitle: project.title,
-          customerName: buyerName.trim() || undefined,
-          customerEmail: buyerEmail.trim() || undefined,
-          onSuccess: async (payload) => {
-            try {
-              const verified = await verifyRazorpayPayment({
-                projectId: project.id,
-                orderId: payload.razorpay_order_id,
-                paymentId: payload.razorpay_payment_id,
-                signature: payload.razorpay_signature,
-              });
-
-              if (!verified.verified) {
-                throw new Error("Razorpay signature could not be verified.");
-              }
-
-              onUnlock({
-                projectId: project.id,
-                paymentId: verified.paymentId,
-                orderId: verified.orderId,
-                unlockedAt: new Date().toISOString(),
-                mode: "razorpay",
-              });
-              setPaying(false);
-              setTab("files");
-              onNotify(`Payment verified (${verified.paymentId})! All files unlocked.`);
-            } catch (err) {
-              setPaying(false);
-              setErrorMsg(
-                err instanceof Error ? err.message : "Payment verification failed.",
-              );
-            }
-          },
-          onFailure: (message) => {
-            setPaying(false);
-            setErrorMsg(message);
-          },
-          onDismiss: () => {
-            setPaying(false);
-            onNotify("Razorpay checkout closed.");
-          },
-        });
-      } else {
-        // Test preview simulation when backend URL is not yet connected
-        window.setTimeout(() => {
-          const stamp = Date.now().toString(36).toUpperCase();
-          onUnlock({
-            projectId: project.id,
-            paymentId: `pay_demo_${stamp}`,
-            orderId: `order_demo_${stamp}`,
-            unlockedAt: new Date().toISOString(),
-            mode: "demo",
-          });
-          setPaying(false);
-          setTab("files");
-          onNotify(`Simulated Razorpay payment complete! All ${project.files.length} files unlocked.`);
-        }, 900);
-      }
-    } catch (err) {
-      setPaying(false);
-      setErrorMsg(
-        err instanceof Error ? err.message : "Unable to start Razorpay checkout.",
-      );
+  function handleSendWhatsApp() {
+    if (!project) return;
+    if (!buyerName.trim() || !buyerContact.trim()) {
+      setErrorMsg("Please enter your name and email or WhatsApp number before sending.");
+      return;
     }
+    setErrorMsg(null);
+
+    const record: OrderRecord = {
+      projectId: project.id,
+      orderRef,
+      status: "pending",
+      amountLabel,
+      currency,
+      promoApplied,
+      buyerName: buyerName.trim(),
+      buyerContact: buyerContact.trim(),
+      utrRef: utrRef.trim(),
+      createdAt: orderRecord?.createdAt ?? new Date().toISOString(),
+    };
+    onMarkPending(record);
+
+    const url = buildWhatsAppUrl(waMessage);
+    window.open(url, "_blank", "noopener,noreferrer");
+    onNotify(`Order ${orderRef} marked Pending — code unlocks after payment is received.`);
+  }
+
+  async function handleVerifyUnlock(e: React.FormEvent) {
+    e.preventDefault();
+    if (!project || verifying) return;
+    setErrorMsg(null);
+    setVerifying(true);
+
+    const result = await verifyDeliveryCode({
+      projectId: project.id,
+      orderRef,
+      code: unlockInput,
+    });
+
+    setVerifying(false);
+    if (!result.ok) {
+      setErrorMsg(result.error || "Invalid unlock code.");
+      return;
+    }
+
+    onUnlock({
+      projectId: project.id,
+      orderRef: orderRef || generateOrderRef(project.id),
+      status: "unlocked",
+      amountLabel,
+      currency,
+      promoApplied,
+      buyerName: buyerName.trim(),
+      buyerContact: buyerContact.trim(),
+      utrRef: utrRef.trim(),
+      createdAt: orderRecord?.createdAt ?? new Date().toISOString(),
+      unlockedAt: new Date().toISOString(),
+    });
+    setTab("files");
+    onNotify(`Payment confirmed! All ${project.files.length} files are now unlocked.`);
   }
 
   return (
@@ -246,9 +251,19 @@ export function ProjectWorkspaceModal({
           <div className="modal-head">
             <div>
               <span className="modal-kicker">
-                {unlocked ? <LockOpen size={13} /> : <Lock size={13} />}
+                {unlocked ? (
+                  <LockOpen size={13} />
+                ) : pending ? (
+                  <Clock size={13} />
+                ) : (
+                  <Lock size={13} />
+                )}
                 {project.category} · {project.files.length} files ·{" "}
-                {unlocked ? "Unlocked Workspace" : "Preview Mode"}
+                {unlocked
+                  ? "Unlocked & Delivered"
+                  : pending
+                    ? "Pending Payment Confirmation"
+                    : "Locked Preview"}
               </span>
               <h2 id="workspace-modal-title">{project.title}</h2>
             </div>
@@ -264,7 +279,7 @@ export function ProjectWorkspaceModal({
                   { id: "overview", label: "Overview", icon: Layers },
                   { id: "files", label: "Files & Code", icon: FolderOpen },
                   ...(!unlocked
-                    ? [{ id: "checkout" as const, label: "Pay with Razorpay", icon: CreditCard }]
+                    ? [{ id: "payment" as const, label: pending ? "Pending / Unlock" : "Pay via WhatsApp", icon: MessageCircle }]
                     : []),
                 ] as const
               ).map(({ id, label, icon: Icon }) => {
@@ -294,10 +309,10 @@ export function ProjectWorkspaceModal({
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                onClick={() => setTab("checkout")}
+                onClick={() => setTab("payment")}
               >
-                <CreditCard size={15} aria-hidden="true" />
-                Pay · {formatPrice(baseUsd, baseInr, currency)}
+                <MessageCircle size={15} aria-hidden="true" />
+                {pending ? "Enter Unlock Code" : `Pay · ${amountLabel}`}
               </button>
             )}
           </div>
@@ -372,22 +387,27 @@ export function ProjectWorkspaceModal({
                     </div>
 
                     <div className="info-box">
-                      <h3>Included stack</h3>
-                      <div className="tag-row" style={{ marginTop: 0 }}>
-                        {project.stack.map((tech) => (
-                          <span key={tech} className="tag-chip">
-                            {tech}
-                          </span>
-                        ))}
-                      </div>
+                      <h3>Delivery process</h3>
+                      <p style={{ fontSize: "0.86rem", color: "#426299", marginBottom: 14 }}>
+                        Full source code stays locked until payment is received and confirmed via WhatsApp.
+                      </p>
                       <button
                         type="button"
                         className="btn btn-primary"
-                        style={{ width: "100%", marginTop: 18 }}
-                        onClick={() => setTab("files")}
+                        style={{ width: "100%" }}
+                        onClick={() => setTab(unlocked ? "files" : "payment")}
                       >
-                        <FolderOpen size={16} aria-hidden="true" />
-                        {unlocked ? "Inspect all project files" : "Preview file tree"}
+                        {unlocked ? (
+                          <>
+                            <FolderOpen size={16} aria-hidden="true" />
+                            Open delivered files
+                          </>
+                        ) : (
+                          <>
+                            <MessageCircle size={16} aria-hidden="true" />
+                            {pending ? "Enter WhatsApp unlock code" : "Pay via WhatsApp"}
+                          </>
+                        )}
                       </button>
                     </div>
                   </div>
@@ -402,24 +422,42 @@ export function ProjectWorkspaceModal({
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ duration: 0.2 }}
                 >
-                  {unlocked && unlockRecord && (
+                  {unlocked && orderRecord && (
                     <div className="unlocked-banner">
                       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                         <CheckCircle2 size={20} color="#2563eb" aria-hidden="true" />
                         <div>
                           <strong style={{ display: "block", color: "#0f2a5e", fontSize: "0.94rem" }}>
-                            {unlockRecord.mode === "razorpay"
-                              ? "Razorpay payment verified — full code unlocked"
-                              : "Unlocked (Razorpay test preview) — full code active"}
+                            Payment confirmed — full code delivered
                           </strong>
                           <span style={{ color: "#426299", fontSize: "0.8rem" }}>
-                            Payment ID: <code>{unlockRecord.paymentId}</code>
+                            Order Ref: <code>{orderRecord.orderRef}</code>
                           </span>
                         </div>
                       </div>
                       <button type="button" className="btn btn-soft btn-sm" onClick={handleDownloadZip}>
                         <FolderArchive size={14} aria-hidden="true" />
                         Export .zip
+                      </button>
+                    </div>
+                  )}
+
+                  {pending && orderRecord && (
+                    <div className="pending-banner">
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <Clock size={20} color="#1d4ed8" aria-hidden="true" />
+                        <div>
+                          <strong style={{ display: "block", color: "#0f2a5e", fontSize: "0.92rem" }}>
+                            Awaiting payment confirmation ({orderRecord.orderRef})
+                          </strong>
+                          <span style={{ color: "#426299", fontSize: "0.8rem" }}>
+                            Files stay locked until payment is received on WhatsApp and you enter the Delivery Unlock Code.
+                          </span>
+                        </div>
+                      </div>
+                      <button type="button" className="btn btn-primary btn-sm" onClick={() => setTab("payment")}>
+                        <KeyRound size={14} aria-hidden="true" />
+                        Enter unlock code
                       </button>
                     </div>
                   )}
@@ -460,7 +498,11 @@ export function ProjectWorkspaceModal({
                         </strong>
                         {unlocked ? (
                           <div style={{ display: "flex", gap: 8 }}>
-                            <button type="button" className="btn btn-secondary btn-sm" onClick={handleCopy}>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => handleCopyText(activeFile.content, activeFile.path, activeFile.path)}
+                            >
                               {copiedPath === activeFile.path ? (
                                 <>
                                   <Check size={14} aria-hidden="true" />
@@ -500,21 +542,26 @@ export function ProjectWorkspaceModal({
                           <div className="lock-cta-overlay">
                             <div className="lock-cta-card">
                               <div className="lock-icon-circle">
-                                <Lock size={22} aria-hidden="true" />
+                                {pending ? <Clock size={22} aria-hidden="true" /> : <Lock size={22} aria-hidden="true" />}
                               </div>
-                              <h4>Unlock all {project.files.length} project files</h4>
+                              <h4>
+                                {pending
+                                  ? "Code unlocks after payment confirmation"
+                                  : `Unlock all ${project.files.length} project files`}
+                              </h4>
                               <p>
-                                Pay securely via Razorpay to inspect full source code, copy
-                                individual modules, and download the complete `.zip` project.
+                                {pending
+                                  ? "Once the owner verifies your WhatsApp payment, enter the Delivery Unlock Code to access and download all files."
+                                  : "Send your payment via WhatsApp first. Only after payment is received will your unlock code / project files be delivered."}
                               </p>
                               <button
                                 type="button"
                                 className="btn btn-primary"
                                 style={{ marginTop: 16 }}
-                                onClick={() => setTab("checkout")}
+                                onClick={() => setTab("payment")}
                               >
                                 <Sparkles size={15} aria-hidden="true" />
-                                Pay with Razorpay · {formatPrice(baseUsd, baseInr, currency)}
+                                {pending ? "Enter unlock code" : `Pay via WhatsApp · ${amountLabel}`}
                               </button>
                             </div>
                           </div>
@@ -525,121 +572,188 @@ export function ProjectWorkspaceModal({
                 </motion.div>
               )}
 
-              {tab === "checkout" && !unlocked && (
+              {tab === "payment" && !unlocked && (
                 <motion.div
-                  key="checkout"
-                  className="checkout-card"
+                  key="payment"
+                  className="wa-checkout-grid"
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ duration: 0.2 }}
                 >
-                  <div className="checkout-notice" style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-                    <ShieldCheck size={18} color="#2563eb" style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
-                    <div>
-                      {liveRazorpay ? (
+                  <div className="checkout-card">
+                    <div className="checkout-notice" style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+                      <ShieldCheck size={18} color="#2563eb" style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+                      <div>
+                        <strong>Step 1 — Send payment via WhatsApp:</strong> Code is delivered{" "}
+                        <strong>only after payment is received and verified</strong> by{" "}
+                        {WHATSAPP_CONFIG.payeeName}.
+                      </div>
+                    </div>
+
+                    {!waConfigured && (
+                      <div className="config-hint-box">
+                        Owner setup note: set <code>NEXT_PUBLIC_WHATSAPP_NUMBER</code> and{" "}
+                        <code>NEXT_PUBLIC_UPI_ID</code> in <code>.env.local</code> so WhatsApp opens directly to your number.
+                      </div>
+                    )}
+
+                    <div className="checkout-summary">
+                      <div className="summary-line">
+                        <span>Order Ref ID</span>
+                        <code>{orderRef}</code>
+                      </div>
+                      <div className="summary-line">
+                        <span>{project.title}</span>
+                        <strong>{formatPrice(baseUsd, baseInr, currency)}</strong>
+                      </div>
+                      {WHATSAPP_CONFIG.upiId && (
+                        <div className="summary-line">
+                          <span>UPI ID</span>
+                          <button
+                            type="button"
+                            className="inline-copy-btn"
+                            onClick={() => handleCopyText(WHATSAPP_CONFIG.upiId, "UPI ID")}
+                          >
+                            <code>{WHATSAPP_CONFIG.upiId}</code>
+                            <Copy size={13} aria-hidden="true" />
+                          </button>
+                        </div>
+                      )}
+                      {promoApplied && (
+                        <div className="summary-line" style={{ color: "#1d4ed8", fontWeight: 700 }}>
+                          <span>Promo (STAGE20 · 20% off)</span>
+                          <span>−{formatPrice(discountUsd, discountInr, currency)}</span>
+                        </div>
+                      )}
+                      <div className="summary-line total">
+                        <span>Amount to pay ({currency})</span>
+                        <span>{amountLabel}</span>
+                      </div>
+                    </div>
+
+                    <div className="buyer-fields">
+                      <input
+                        type="text"
+                        value={buyerName}
+                        onChange={(e) => setBuyerName(e.target.value)}
+                        placeholder="Your full name *"
+                        aria-label="Full name"
+                      />
+                      <input
+                        type="text"
+                        value={buyerContact}
+                        onChange={(e) => setBuyerContact(e.target.value)}
+                        placeholder="Email or WhatsApp number *"
+                        aria-label="Email or WhatsApp number"
+                      />
+                    </div>
+
+                    <input
+                      type="text"
+                      className="full-pill-input"
+                      value={utrRef}
+                      onChange={(e) => setUtrRef(e.target.value)}
+                      placeholder="UPI Transaction ID / UTR (optional — or attach screenshot on WhatsApp)"
+                      aria-label="UPI Transaction ID or UTR"
+                    />
+
+                    <form className="promo-row" onSubmit={handleApplyPromo}>
+                      <input
+                        type="text"
+                        value={promoInput}
+                        onChange={(e) => setPromoInput(e.target.value)}
+                        placeholder="Promo code (try STAGE20)"
+                        aria-label="Promo code"
+                      />
+                      <button type="submit" className="btn btn-secondary btn-sm">
+                        Apply
+                      </button>
+                    </form>
+
+                    {errorMsg && (
+                      <div className="checkout-error" role="alert">
+                        <AlertCircle size={16} aria-hidden="true" />
+                        <span>{errorMsg}</span>
+                      </div>
+                    )}
+
+                    <div className="wa-action-stack">
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        style={{ width: "100%", paddingBlock: 13 }}
+                        onClick={handleSendWhatsApp}
+                      >
+                        <MessageCircle size={17} aria-hidden="true" />
+                        Send payment proof on WhatsApp ({amountLabel})
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ width: "100%" }}
+                        onClick={() => handleCopyText(waMessage, "WhatsApp order message")}
+                      >
+                        <Copy size={14} aria-hidden="true" />
+                        Copy message text
+                      </button>
+                    </div>
+                  </div>
+
+                  <form className="unlock-box" onSubmit={handleVerifyUnlock}>
+                    <div className="unlock-box-head">
+                      <span className="unlock-step-icon">
+                        <KeyRound size={18} aria-hidden="true" />
+                      </span>
+                      <div>
+                        <h3>Step 2 — Deliver code after payment</h3>
+                        <p>
+                          After confirming your payment receipt on WhatsApp, paste the Delivery Unlock Code sent to you.
+                        </p>
+                      </div>
+                    </div>
+
+                    {pending && (
+                      <div className="pending-chip-inline">
+                        <Clock size={14} aria-hidden="true" />
+                        Order <strong>{orderRef}</strong> is awaiting verification
+                      </div>
+                    )}
+
+                    <label className="unlock-field-label">
+                      Delivery Unlock Code
+                      <input
+                        type="text"
+                        value={unlockInput}
+                        onChange={(e) => setUnlockInput(e.target.value)}
+                        placeholder="Example: SV-XXXXXX"
+                        autoCapitalize="characters"
+                      />
+                    </label>
+
+                    <button
+                      type="submit"
+                      className="btn btn-primary"
+                      disabled={verifying}
+                      style={{ width: "100%" }}
+                    >
+                      {verifying ? (
                         <>
-                          <strong>Razorpay Live/Test Checkout connected.</strong> Orders are created
-                          and HMAC-SHA256 signatures verified on your backend before unlocking files.
+                          <span className="spinner" aria-hidden="true" />
+                          Verifying code...
                         </>
                       ) : (
                         <>
-                          <strong>Razorpay integration ready (Preview Mode):</strong> Add{" "}
-                          <code>NEXT_PUBLIC_RAZORPAY_API_BASE</code> and deploy{" "}
-                          <code>backend/razorpay-server/</code> to open the live Razorpay modal.
-                          Clicking below simulates the verified Razorpay unlock right now.
+                          <LockOpen size={16} aria-hidden="true" />
+                          Verify code &amp; unlock files
                         </>
                       )}
-                    </div>
-                  </div>
-
-                  <div className="checkout-summary">
-                    <div className="summary-line">
-                      <span>{project.title}</span>
-                      <strong>{formatPrice(baseUsd, baseInr, currency)}</strong>
-                    </div>
-                    <div className="summary-line">
-                      <span>Included source files</span>
-                      <span>{project.files.length} files + .zip export</span>
-                    </div>
-                    <div className="summary-line">
-                      <span>Accepted methods</span>
-                      <span>UPI · Cards · Netbanking · Wallets</span>
-                    </div>
-                    {promoApplied && (
-                      <div className="summary-line" style={{ color: "#1d4ed8", fontWeight: 700 }}>
-                        <span>Promo (STAGE20 · 20% off)</span>
-                        <span>−{formatPrice(discountUsd, discountInr, currency)}</span>
-                      </div>
-                    )}
-                    <div className="summary-line total">
-                      <span>Payable total ({currency})</span>
-                      <span>{formatPrice(finalUsd, finalInr, currency)}</span>
-                    </div>
-                  </div>
-
-                  <div className="buyer-fields">
-                    <input
-                      type="text"
-                      value={buyerName}
-                      onChange={(e) => setBuyerName(e.target.value)}
-                      placeholder="Full name (optional, Razorpay prefill)"
-                      aria-label="Full name"
-                    />
-                    <input
-                      type="email"
-                      value={buyerEmail}
-                      onChange={(e) => setBuyerEmail(e.target.value)}
-                      placeholder="Email address (optional, receipt prefill)"
-                      aria-label="Email address"
-                    />
-                  </div>
-
-                  <form className="promo-row" onSubmit={handleApplyPromo}>
-                    <input
-                      type="text"
-                      value={promoInput}
-                      onChange={(e) => setPromoInput(e.target.value)}
-                      placeholder="Promo code (try STAGE20)"
-                      aria-label="Promo code"
-                    />
-                    <button type="submit" className="btn btn-secondary btn-sm">
-                      Apply
                     </button>
+
+                    <p className="rzp-caption" style={{ textAlign: "left" }}>
+                      No payment bypass: files remain strictly locked until the owner verifies receipt on WhatsApp and issues your delivery code or private ZIP.
+                    </p>
                   </form>
-
-                  {errorMsg && (
-                    <div className="checkout-error" role="alert">
-                      <AlertCircle size={16} aria-hidden="true" />
-                      <span>{errorMsg}</span>
-                    </div>
-                  )}
-
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={paying}
-                    style={{ width: "100%", marginTop: 18, paddingBlock: 14 }}
-                    onClick={handleRazorpayCheckout}
-                  >
-                    {paying ? (
-                      <>
-                        <span className="spinner" aria-hidden="true" />
-                        {liveRazorpay ? "Connecting to Razorpay..." : "Simulating Razorpay verification..."}
-                      </>
-                    ) : (
-                      <>
-                        <CreditCard size={16} aria-hidden="true" />
-                        {liveRazorpay
-                          ? `Pay ${formatPrice(finalUsd, finalInr, currency)} with Razorpay`
-                          : `Simulate Razorpay payment (${formatPrice(finalUsd, finalInr, currency)})`}
-                      </>
-                    )}
-                  </button>
-
-                  <p className="rzp-caption">
-                    Secured by Razorpay Standard Checkout · Never shares card secrets with StageVerge
-                  </p>
                 </motion.div>
               )}
             </AnimatePresence>

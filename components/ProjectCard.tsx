@@ -1,24 +1,27 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { ArrowRight, FileCode2, FolderCheck, Lock, LockOpen, Star } from "lucide-react";
+import { ArrowRight, Clock, FileCode2, FolderCheck, Lock, LockOpen, Star } from "lucide-react";
 import { formatPrice, type ProjectItem } from "@/lib/projects";
+import type { PaymentStatus } from "@/lib/whatsapp";
 
 export function ProjectCard({
   project,
   currency,
-  unlocked,
+  status,
   index,
   onOpenOverview,
-  onOpenFiles,
+  onOpenAction,
 }: {
   project: ProjectItem;
   currency: "USD" | "INR";
-  unlocked: boolean;
+  status: PaymentStatus | "locked";
   index: number;
   onOpenOverview: () => void;
-  onOpenFiles: () => void;
+  onOpenAction: () => void;
 }) {
+  const unlocked = status === "unlocked";
+  const pending = status === "pending";
   const toneClass =
     index % 3 === 1 ? "tone-alt" : index % 3 === 2 ? "tone-deep" : "";
   const extraCount = Math.max(0, project.stack.length - 3);
@@ -38,11 +41,16 @@ export function ProjectCard({
       <div className="project-card-body">
         <div className="card-top-badges">
           <span className="cat-badge">{project.category}</span>
-          <span className={`status-badge ${unlocked ? "is-unlocked" : ""}`}>
+          <span className={`status-badge ${unlocked ? "is-unlocked" : pending ? "is-pending" : ""}`}>
             {unlocked ? (
               <>
                 <LockOpen size={12} aria-hidden="true" />
                 Unlocked
+              </>
+            ) : pending ? (
+              <>
+                <Clock size={12} aria-hidden="true" />
+                Pending
               </>
             ) : (
               <>
@@ -84,13 +92,18 @@ export function ProjectCard({
           <div className="price-block">
             {unlocked ? (
               <>
-                <strong>Owned</strong>
+                <strong>Delivered</strong>
                 <span>Full code ready</span>
+              </>
+            ) : pending ? (
+              <>
+                <strong>{formatPrice(project.priceUsd, project.priceInr, currency)}</strong>
+                <span>Awaiting verification</span>
               </>
             ) : (
               <>
                 <strong>{formatPrice(project.priceUsd, project.priceInr, currency)}</strong>
-                <span>One-time · Razorpay</span>
+                <span>Pay via WhatsApp</span>
               </>
             )}
           </div>
@@ -99,15 +112,17 @@ export function ProjectCard({
             <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenOverview}>
               Preview
             </button>
-            <button type="button" className="btn btn-primary btn-sm" onClick={onOpenFiles}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={onOpenAction}>
               {unlocked ? (
                 <>
                   <FolderCheck size={14} aria-hidden="true" />
                   Open code
                 </>
+              ) : pending ? (
+                "Enter code"
               ) : (
                 <>
-                  Unlock
+                  Buy
                   <ArrowRight size={14} aria-hidden="true" />
                 </>
               )}
