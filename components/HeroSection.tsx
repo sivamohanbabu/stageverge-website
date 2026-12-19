@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { ArrowRight, CheckCircle2, FileCode2, FolderOpen, LockOpen, Sparkles } from "lucide-react";
-import type { ProjectItem } from "@/lib/projects";
+import type { ProjectCategory, ProjectItem } from "@/lib/projects";
 import { CodeViewer } from "./CodeViewer";
 
 export function HeroSection({
@@ -12,6 +12,7 @@ export function HeroSection({
   totalProjects,
   totalFiles,
   onBrowseProjects,
+  onSelectCategory,
   onInspectFeatured,
 }: {
   featuredProject: ProjectItem;
@@ -19,6 +20,7 @@ export function HeroSection({
   totalProjects: number;
   totalFiles: number;
   onBrowseProjects: () => void;
+  onSelectCategory: (cat: ProjectCategory) => void;
   onInspectFeatured: () => void;
 }) {
   const previewFiles = featuredProject.files.slice(0, 4);
@@ -60,6 +62,27 @@ export function HeroSection({
               <FolderOpen size={16} aria-hidden="true" />
               Try live file explorer
             </button>
+          </div>
+
+          <div className="quick-chips" aria-label="Quick category shortcuts">
+            <span>Popular:</span>
+            {(
+              [
+                { label: "AI & ML", value: "AI & ML" },
+                { label: "Web Apps", value: "Web development" },
+                { label: "Data", value: "Data & analytics" },
+                { label: "Design", value: "Product design" },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                className="quick-chip-btn"
+                onClick={() => onSelectCategory(item.value)}
+              >
+                {item.label}
+              </button>
+            ))}
           </div>
 
           <dl className="hero-stats">

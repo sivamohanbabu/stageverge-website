@@ -278,13 +278,6 @@ export function ProjectWorkspaceModal({
                     className={`tab-btn ${active ? "is-active" : ""}`}
                     onClick={() => setTab(id)}
                   >
-                    {active && (
-                      <motion.span
-                        layoutId="modal-active-tab"
-                        className="tab-btn-bg"
-                        transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                      />
-                    )}
                     <Icon size={15} aria-hidden="true" />
                     <span>{label}</span>
                   </button>

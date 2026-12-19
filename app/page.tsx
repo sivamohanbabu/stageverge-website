@@ -5,11 +5,13 @@ import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import {
   CheckCircle2,
   CreditCard,
+  Download,
   FolderOpen,
   Library,
+  LockOpen,
   Search,
   Sparkles,
-  Download,
+  X,
 } from "lucide-react";
 import {
   CATEGORIES,
@@ -36,8 +38,17 @@ interface ToastItem {
   message: string;
 }
 
+const CATEGORY_LABELS: Record<ProjectCategory, string> = {
+  "All projects": "All",
+  "AI & ML": "AI & ML",
+  "Web development": "Web dev",
+  "Data & analytics": "Data",
+  "Product design": "Design",
+};
+
 export default function HomePage() {
   const [category, setCategory] = useState<ProjectCategory>("All projects");
+  const [onlyUnlocked, setOnlyUnlocked] = useState(false);
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState<"featured" | "price-asc" | "price-desc" | "files">("featured");
   const [currency, setCurrency] = useState<"USD" | "INR">("INR");
@@ -98,26 +109,42 @@ export default function HomePage() {
     [],
   );
 
+  const categoryCounts = useMemo(() => {
+    const counts: Record<ProjectCategory, number> = {
+      "All projects": PROJECTS.length,
+      "AI & ML": 0,
+      "Web development": 0,
+      "Data & analytics": 0,
+      "Product design": 0,
+    };
+    for (const p of PROJECTS) {
+      counts[p.category] += 1;
+    }
+    return counts;
+  }, []);
+
   const filteredProjects = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = PROJECTS.filter((p) =>
       category === "All projects" ? true : p.category === category,
-    ).filter((p) => {
-      if (!q) return true;
-      return (
-        p.title.toLowerCase().includes(q) ||
-        p.tagline.toLowerCase().includes(q) ||
-        p.description.toLowerCase().includes(q) ||
-        p.stack.some((t) => t.toLowerCase().includes(q)) ||
-        p.files.some((f) => f.path.toLowerCase().includes(q))
-      );
-    });
+    )
+      .filter((p) => (onlyUnlocked ? unlockedIds.includes(p.id) : true))
+      .filter((p) => {
+        if (!q) return true;
+        return (
+          p.title.toLowerCase().includes(q) ||
+          p.tagline.toLowerCase().includes(q) ||
+          p.description.toLowerCase().includes(q) ||
+          p.stack.some((t) => t.toLowerCase().includes(q)) ||
+          p.files.some((f) => f.path.toLowerCase().includes(q))
+        );
+      });
 
     if (sortBy === "price-asc") return [...list].sort((a, b) => a.priceUsd - b.priceUsd);
     if (sortBy === "price-desc") return [...list].sort((a, b) => b.priceUsd - a.priceUsd);
     if (sortBy === "files") return [...list].sort((a, b) => b.files.length - a.files.length);
     return list;
-  }, [category, query, sortBy]);
+  }, [category, onlyUnlocked, unlockedIds, query, sortBy]);
 
   const unlockedProjects = useMemo(
     () => PROJECTS.filter((p) => unlockedIds.includes(p.id)),
@@ -189,6 +216,11 @@ export default function HomePage() {
             onBrowseProjects={() => {
               document.getElementById("projects")?.scrollIntoView({ behavior: "smooth" });
             }}
+            onSelectCategory={(cat) => {
+              setCategory(cat);
+              setOnlyUnlocked(false);
+              document.getElementById("projects")?.scrollIntoView({ behavior: "smooth" });
+            }}
             onInspectFeatured={() => openWorkspace(PROJECTS[0], "files")}
           />
 
@@ -254,56 +286,79 @@ export default function HomePage() {
                 </div>
               </div>
 
-              <div className="toolbar">
-                <div className="filter-pills" role="tablist" aria-label="Filter projects by category">
-                  {CATEGORIES.map((cat) => {
-                    const active = category === cat;
-                    return (
-                      <button
-                        key={cat}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        className={`filter-pill ${active ? "is-active" : ""}`}
-                        onClick={() => setCategory(cat)}
-                      >
-                        {active && (
-                          <motion.span
-                            layoutId="category-active-pill"
-                            className="filter-pill-bg"
-                            transition={{ type: "spring", stiffness: 400, damping: 32 }}
-                          />
-                        )}
-                        <span>{cat}</span>
-                      </button>
-                    );
-                  })}
+              <div className="catalog-toolbar">
+                <div className="toolbar-top-row">
+                  <div className="search-controls">
+                    <label className="search-box">
+                      <Search size={16} aria-hidden="true" />
+                      <input
+                        type="search"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        placeholder="Search by project name, React, Python, SQL, or filename..."
+                      />
+                      {query && (
+                        <button
+                          type="button"
+                          className="search-clear-btn"
+                          onClick={() => setQuery("")}
+                          aria-label="Clear search"
+                        >
+                          <X size={14} />
+                        </button>
+                      )}
+                    </label>
+
+                    <select
+                      className="sort-select"
+                      value={sortBy}
+                      onChange={(e) =>
+                        setSortBy(e.target.value as "featured" | "price-asc" | "price-desc" | "files")
+                      }
+                      aria-label="Sort projects"
+                    >
+                      <option value="featured">Sort: Featured</option>
+                      <option value="price-asc">Price: Low → High</option>
+                      <option value="price-desc">Price: High → Low</option>
+                      <option value="files">Most files</option>
+                    </select>
+                  </div>
                 </div>
 
-                <div className="search-controls">
-                  <label className="search-box">
-                    <Search size={15} aria-hidden="true" />
-                    <input
-                      type="search"
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                      placeholder="Search projects, stack, or files..."
-                    />
-                  </label>
+                <div className="toolbar-bottom-row">
+                  <div className="filter-pills" role="tablist" aria-label="Filter projects by category">
+                    {CATEGORIES.map((cat) => {
+                      const active = category === cat;
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          className={`filter-pill ${active ? "is-active" : ""}`}
+                          onClick={() => setCategory(cat)}
+                        >
+                          <span>{CATEGORY_LABELS[cat]}</span>
+                          <span className="pill-count">{categoryCounts[cat]}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
 
-                  <select
-                    className="sort-select"
-                    value={sortBy}
-                    onChange={(e) =>
-                      setSortBy(e.target.value as "featured" | "price-asc" | "price-desc" | "files")
-                    }
-                    aria-label="Sort projects"
-                  >
-                    <option value="featured">Sort: Featured</option>
-                    <option value="price-asc">Price: Low to high</option>
-                    <option value="price-desc">Price: High to low</option>
-                    <option value="files">Most files</option>
-                  </select>
+                  <div className="toolbar-meta-right">
+                    <button
+                      type="button"
+                      className={`unlocked-toggle ${onlyUnlocked ? "is-active" : ""}`}
+                      aria-pressed={onlyUnlocked}
+                      onClick={() => setOnlyUnlocked((prev) => !prev)}
+                    >
+                      <LockOpen size={14} aria-hidden="true" />
+                      Unlocked ({unlockedIds.length})
+                    </button>
+                    <span>
+                      Showing {filteredProjects.length} of {PROJECTS.length}
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -313,7 +368,7 @@ export default function HomePage() {
                     No matching projects found
                   </strong>
                   <p style={{ marginTop: 8, fontSize: "0.9rem" }}>
-                    Try clearing your search or selecting &ldquo;All projects&rdquo;.
+                    Try clearing your search, turning off &ldquo;Unlocked&rdquo;, or choosing &ldquo;All&rdquo;.
                   </p>
                   <button
                     type="button"
@@ -321,6 +376,7 @@ export default function HomePage() {
                     style={{ marginTop: 14 }}
                     onClick={() => {
                       setCategory("All projects");
+                      setOnlyUnlocked(false);
                       setQuery("");
                     }}
                   >
