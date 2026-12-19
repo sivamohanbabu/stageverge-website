@@ -720,12 +720,12 @@ export function ProjectWorkspaceModal({
                     )}
 
                     <label className="unlock-field-label">
-                      Delivery Unlock Code
+                      Delivery Unlock Token
                       <input
                         type="text"
                         value={unlockInput}
                         onChange={(e) => setUnlockInput(e.target.value)}
-                        placeholder="Example: SV-XXXXXX"
+                        placeholder="Example: SV-XXXX-XXXX-XXXX"
                         autoCapitalize="characters"
                       />
                     </label>

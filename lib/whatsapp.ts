@@ -84,16 +84,29 @@ async function sha256Hex(input: string): Promise<string> {
 }
 
 /**
- * Verifies a seller-issued Delivery Unlock Code.
+ * Default one-way SHA-256 hashes of `projectId:TOKEN` for Stage 2 verification.
+ * Only hashes are stored here — plaintext tokens are NEVER committed to Git.
+ * Override anytime via NEXT_PUBLIC_UNLOCK_HASHES (JSON object).
+ */
+const DEFAULT_UNLOCK_HASHES: Record<string, string> = {
+  "research-assistant": "f49b8829e43092ffa99a23aa0f34e4ced3673093fec138252783be4b4dbc4e1f",
+  "maker-marketplace": "1fc20d1dc117fa6c81f395dacd2f45e7f57c7b4f7edb9b695a7238f282cda730",
+  "support-insights": "f5875e35144479cc0f35a5ef5f6292448c0f4286a5ba76bf20525cdf395edbd1",
+  "onboarding-flow": "717d087dc85566dae5b88c4264df273e6c1b942e98a48e2644f85816fb45d070",
+  "campus-connect": "ece446b67304c75234ea0cd62005f4161c02744439ea66f1099ae94087c739a7",
+  "finance-dashboard": "228979d11ffe23567a5210f30e24aefba836150202c4a535f687fa48ab81f80b",
+};
+
+/**
+ * Verifies a seller-issued Delivery Unlock Token.
  *
  * - If NEXT_PUBLIC_DELIVERY_API_BASE is configured, verification happens strictly
  *   on the backend server (`POST /verify-code`).
- * - Otherwise, in static GitHub Pages mode, verifies against the configured
- *   SHA-256 hash map (`NEXT_PUBLIC_UNLOCK_HASHES`, JSON object mapping
- *   projectId -> sha256(code.toUpperCase())).
+ * - Otherwise, in static GitHub Pages mode, verifies against the SHA-256 hash map
+ *   (`NEXT_PUBLIC_UNLOCK_HASHES` override or `DEFAULT_UNLOCK_HASHES`).
  *
- * Note: For true protection of commercial source code, send private download links
- * or ZIP archives directly on WhatsApp after confirming payment receipt.
+ * Note: For maximum protection of paid commercial source code, send private ZIP
+ * archives or repo invites directly on WhatsApp after confirming payment receipt.
  */
 export async function verifyDeliveryCode(params: {
   projectId: string;
@@ -129,23 +142,18 @@ export async function verifyDeliveryCode(params: {
     }
   }
 
-  // Static mode: compare SHA-256 hash against NEXT_PUBLIC_UNLOCK_HASHES JSON if set
+  // Static mode: compare SHA-256 hash against NEXT_PUBLIC_UNLOCK_HASHES override or built-in defaults
   const rawHashes = process.env.NEXT_PUBLIC_UNLOCK_HASHES ?? "";
-  if (!rawHashes) {
-    return {
-      ok: false,
-      error:
-        "Delivery verification codes are not configured yet. Once the owner receives your WhatsApp payment, they will send your project ZIP/code directly on WhatsApp.",
-    };
-  }
 
   try {
-    const hashMap = JSON.parse(rawHashes) as Record<string, string>;
+    const hashMap = rawHashes
+      ? (JSON.parse(rawHashes) as Record<string, string>)
+      : DEFAULT_UNLOCK_HASHES;
     const expectedHash = (hashMap[params.projectId] ?? "").toLowerCase();
     if (!expectedHash) {
       return {
         ok: false,
-        error: "No unlock hash is configured for this project yet. Receive the code directly via WhatsApp.",
+        error: "No unlock token is configured for this project yet. Receive the files directly via WhatsApp.",
       };
     }
 
@@ -155,7 +163,7 @@ export async function verifyDeliveryCode(params: {
     }
     return {
       ok: false,
-      error: "Incorrect unlock code. Please check the exact code sent after payment confirmation.",
+      error: "Incorrect unlock token. Please check the exact token sent after payment confirmation.",
     };
   } catch {
     return { ok: false, error: "Unlock hash configuration is invalid." };
