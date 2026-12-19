@@ -18,7 +18,6 @@ import {
   LockOpen,
   MessageCircle,
   ShieldCheck,
-  Sparkles,
   X,
 } from "lucide-react";
 import { formatPrice, type ProjectItem } from "@/lib/projects";
@@ -560,7 +559,7 @@ export function ProjectWorkspaceModal({
                                 style={{ marginTop: 16 }}
                                 onClick={() => setTab("payment")}
                               >
-                                <Sparkles size={15} aria-hidden="true" />
+                                <MessageCircle size={15} aria-hidden="true" />
                                 {pending ? "Enter unlock code" : `Pay via WhatsApp · ${amountLabel}`}
                               </button>
                             </div>

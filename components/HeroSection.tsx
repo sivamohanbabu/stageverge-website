@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { ArrowRight, CheckCircle2, FileCode2, FolderOpen, LockOpen, Sparkles } from "lucide-react";
+import { ArrowRight, CheckCircle2, Cpu, FileCode2, LockOpen, ShieldCheck } from "lucide-react";
 import type { ProjectCategory, ProjectItem } from "@/lib/projects";
 import { CodeViewer } from "./CodeViewer";
 
@@ -12,6 +12,7 @@ export function HeroSection({
   totalProjects,
   totalFiles,
   onBrowseProjects,
+  onOpenDemoDesk,
   onSelectCategory,
   onInspectFeatured,
 }: {
@@ -20,6 +21,7 @@ export function HeroSection({
   totalProjects: number;
   totalFiles: number;
   onBrowseProjects: () => void;
+  onOpenDemoDesk: () => void;
   onSelectCategory: (cat: ProjectCategory) => void;
   onInspectFeatured: () => void;
 }) {
@@ -41,16 +43,16 @@ export function HeroSection({
         >
           <span className="eyebrow">
             <span className="live-dot" aria-hidden="true" />
-            StageVerge · Interactive Code Library
+            StageVerge Studio · Practical Project Platform
           </span>
           <h1>
-            Build faster with{" "}
-            <span className="text-gradient">unlockable project code.</span>
+            Master AI &amp; software by building{" "}
+            <span className="text-gradient">real projects.</span>
           </h1>
           <p className="hero-lead">
-            Preview architectures, unlock complete starter repositories after payment,
-            inspect every source file in the live explorer, and download clean
-            project archives in one click.
+            Explore our latest interactive AI Demo Desk, inspect real production
+            architectures, and unlock clean starter repositories delivered via
+            WhatsApp only after payment confirmation.
           </p>
 
           <div className="hero-actions">
@@ -58,10 +60,25 @@ export function HeroSection({
               Explore project catalog
               <ArrowRight size={16} aria-hidden="true" />
             </button>
-            <button type="button" className="btn btn-secondary" onClick={onInspectFeatured}>
-              <FolderOpen size={16} aria-hidden="true" />
-              Try live file explorer
+            <button type="button" className="btn btn-secondary" onClick={onOpenDemoDesk}>
+              <Cpu size={16} aria-hidden="true" />
+              Open AI Demo Desk
             </button>
+          </div>
+
+          <div className="hero-trust-row" aria-label="Platform highlights">
+            <span>
+              <ShieldCheck size={14} aria-hidden="true" />
+              Verified WhatsApp delivery
+            </span>
+            <span>
+              <CheckCircle2 size={14} aria-hidden="true" />
+              Live RAG &amp; Agent Labs
+            </span>
+            <span>
+              <CheckCircle2 size={14} aria-hidden="true" />
+              ZIP &amp; file-by-file view
+            </span>
           </div>
 
           <div className="quick-chips" aria-label="Quick category shortcuts">
@@ -161,11 +178,32 @@ export function HeroSection({
               className="btn btn-soft btn-sm"
               onClick={onInspectFeatured}
             >
-              <Sparkles size={13} aria-hidden="true" />
               Full workspace
+              <ArrowRight size={13} aria-hidden="true" />
             </button>
           </div>
         </motion.div>
+      </div>
+
+      <div className="container">
+        <div className="capability-strip" aria-label="Core technologies covered">
+          <span className="capability-label">Practical stack</span>
+          <div className="capability-list">
+            {[
+              "Next.js 15",
+              "RAG & Embeddings",
+              "Ollama Local LLMs",
+              "Python & Pandas",
+              "SQL Analytics",
+              "TypeScript",
+              "Figma Systems",
+            ].map((tech) => (
+              <span key={tech} className="capability-pill">
+                {tech}
+              </span>
+            ))}
+          </div>
+        </div>
       </div>
     </section>
   );

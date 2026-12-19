@@ -11,7 +11,6 @@ import {
   LockOpen,
   MessageCircle,
   Search,
-  Sparkles,
   X,
 } from "lucide-react";
 import {
@@ -23,6 +22,7 @@ import {
 import type { OrderRecord } from "@/lib/whatsapp";
 import { BrandLogo } from "@/components/BrandLogo";
 import { HeroSection } from "@/components/HeroSection";
+import { AiDemoDesk } from "@/components/AiDemoDesk";
 import { ProjectCard } from "@/components/ProjectCard";
 import {
   ProjectWorkspaceModal,
@@ -179,8 +179,9 @@ export default function HomePage() {
             </a>
 
             <nav className="site-nav" aria-label="Primary">
-              <a href="#how-it-works">How it works</a>
+              <a href="#ai-demo-desk">AI Demo Desk</a>
               <a href="#projects">Projects</a>
+              <a href="#how-it-works">How it works</a>
               <a href="#datasets">Datasets</a>
               <a href="#faq">FAQ</a>
             </nav>
@@ -225,6 +226,9 @@ export default function HomePage() {
             onBrowseProjects={() => {
               document.getElementById("projects")?.scrollIntoView({ behavior: "smooth" });
             }}
+            onOpenDemoDesk={() => {
+              document.getElementById("ai-demo-desk")?.scrollIntoView({ behavior: "smooth" });
+            }}
             onSelectCategory={(cat) => {
               setCategory(cat);
               setOnlyUnlocked(false);
@@ -233,7 +237,14 @@ export default function HomePage() {
             onInspectFeatured={() => openWorkspace(PROJECTS[0], "files")}
           />
 
-          <section id="how-it-works" className="section section-tinted">
+          <AiDemoDesk
+            onOpenProjectById={(projectId) => {
+              const target = PROJECTS.find((p) => p.id === projectId) ?? PROJECTS[0];
+              openWorkspace(target, "overview");
+            }}
+          />
+
+          <section id="how-it-works" className="section">
             <div className="container">
               <div className="section-head">
                 <div>
