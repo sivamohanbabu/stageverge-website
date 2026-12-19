@@ -1077,9 +1077,9 @@ export const FAQS = [
       "Once your payment completes, the project unlocks instantly in your workspace. You can browse every folder and file in the built-in File Explorer, inspect syntax-highlighted code, copy individual snippets, download single files, or export the entire project as a .zip bundle.",
   },
   {
-    question: "Is the checkout on this site charging real money right now?",
+    question: "How does Razorpay payment verification work?",
     answer:
-      "No — this static GitHub Pages deployment uses a simulated demo checkout so you can test the entire locked → payment → unlocked code explorer workflow safely with zero real charges. Try promo code STAGE20 inside the demo checkout to see discount calculations. To collect real payments securely, connect Stripe or Razorpay with a server-side webhook and private download signing.",
+      "The frontend loads Razorpay Standard Checkout (UPI, Cards, Netbanking, Wallets in INR or USD) and talks to the included Cloudflare Worker backend (backend/razorpay-server/worker.js) to create orders with server-side pricing and verify HMAC-SHA256 signatures before unlocking files. Until NEXT_PUBLIC_RAZORPAY_API_BASE is configured on the build, the checkout runs in a safe simulated preview mode with no real charges.",
   },
   {
     question: "Where are my unlocked demo projects saved?",

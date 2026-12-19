@@ -4,10 +4,12 @@ import { AnimatePresence, motion } from "framer-motion";
 import { FolderArchive, FolderOpen, RotateCcw, X } from "lucide-react";
 import type { ProjectItem } from "@/lib/projects";
 import { triggerZipDownload } from "@/lib/zip";
+import type { UnlockRecord } from "./ProjectWorkspaceModal";
 
 export function LibraryDrawer({
   open,
   unlockedProjects,
+  unlockMap,
   onClose,
   onOpenProject,
   onResetAll,
@@ -15,6 +17,7 @@ export function LibraryDrawer({
 }: {
   open: boolean;
   unlockedProjects: ProjectItem[];
+  unlockMap: Record<string, UnlockRecord>;
   onClose: () => void;
   onOpenProject: (project: ProjectItem) => void;
   onResetAll: () => void;
@@ -66,71 +69,80 @@ export function LibraryDrawer({
                     No unlocked projects yet
                   </strong>
                   <p style={{ marginTop: 8, fontSize: "0.86rem" }}>
-                    Pick any project card and complete the demo checkout to inspect all files
-                    and download the `.zip` code archive here.
+                    Pick any project card and pay via Razorpay to inspect all source files
+                    and download the `.zip` archive here.
                   </p>
                 </div>
               ) : (
-                unlockedProjects.map((project) => (
-                  <div key={project.id} className="library-item">
-                    <div>
-                      <span
-                        style={{
-                          fontSize: "0.7rem",
-                          fontWeight: 750,
-                          letterSpacing: "0.08em",
-                          color: "#2563eb",
-                        }}
-                      >
-                        {project.category.toUpperCase()} · {project.files.length} FILES
-                      </span>
-                      <h3 style={{ fontSize: "1rem", color: "#0f2a5e", marginTop: 4 }}>
-                        {project.title}
-                      </h3>
+                unlockedProjects.map((project) => {
+                  const rec = unlockMap[project.id];
+                  return (
+                    <div key={project.id} className="library-item">
+                      <div>
+                        <span
+                          style={{
+                            fontSize: "0.7rem",
+                            fontWeight: 750,
+                            letterSpacing: "0.08em",
+                            color: "#2563eb",
+                          }}
+                        >
+                          {project.category.toUpperCase()} · {project.files.length} FILES
+                        </span>
+                        <h3 style={{ fontSize: "1rem", color: "#0f2a5e", marginTop: 4 }}>
+                          {project.title}
+                        </h3>
+                        {rec && (
+                          <p style={{ fontSize: "0.74rem", color: "#426299", marginTop: 4 }}>
+                            {rec.mode === "razorpay" ? "Razorpay ID:" : "Preview ID:"}{" "}
+                            <code>{rec.paymentId}</code>
+                          </p>
+                        )}
+                      </div>
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => {
+                            onClose();
+                            onOpenProject(project);
+                          }}
+                        >
+                          <FolderOpen size={14} aria-hidden="true" />
+                          Inspect files
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => {
+                            triggerZipDownload(
+                              `${project.slug}.zip`,
+                              project.files.map((f) => ({
+                                path: `${project.slug}/${f.path}`,
+                                content: f.content,
+                              })),
+                            );
+                            onNotify(`Downloaded ${project.slug}.zip`);
+                          }}
+                        >
+                          <FolderArchive size={14} aria-hidden="true" />
+                          .zip
+                        </button>
+                      </div>
                     </div>
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        onClick={() => {
-                          onClose();
-                          onOpenProject(project);
-                        }}
-                      >
-                        <FolderOpen size={14} aria-hidden="true" />
-                        Inspect files
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => {
-                          triggerZipDownload(
-                            `${project.slug}.zip`,
-                            project.files.map((f) => ({
-                              path: `${project.slug}/${f.path}`,
-                              content: f.content,
-                            })),
-                          );
-                          onNotify(`Downloaded ${project.slug}.zip`);
-                        }}
-                      >
-                        <FolderArchive size={14} aria-hidden="true" />
-                        .zip
-                      </button>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
 
             {unlockedProjects.length > 0 && (
               <div className="drawer-foot">
                 <span style={{ fontSize: "0.78rem", color: "#426299" }}>
-                  Demo state stored locally
+                  Receipts stored locally
                 </span>
                 <button type="button" className="btn btn-soft btn-sm" onClick={onResetAll}>
                   <RotateCcw size={13} aria-hidden="true" />
-                  Reset demo locks
+                  Reset unlocks
                 </button>
               </div>
             )}

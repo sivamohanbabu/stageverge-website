@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  AlertCircle,
   Check,
   CheckCircle2,
   Copy,
@@ -14,20 +15,35 @@ import {
   Layers,
   Lock,
   LockOpen,
+  ShieldCheck,
   Sparkles,
   X,
 } from "lucide-react";
 import { formatPrice, type ProjectItem } from "@/lib/projects";
+import {
+  createRazorpayOrder,
+  isRazorpayLiveConfigured,
+  openRazorpayCheckout,
+  verifyRazorpayPayment,
+} from "@/lib/razorpay";
 import { triggerFileDownload, triggerZipDownload } from "@/lib/zip";
 import { CodeViewer } from "./CodeViewer";
 
 export type WorkspaceTab = "overview" | "files" | "checkout";
 
+export interface UnlockRecord {
+  projectId: string;
+  paymentId: string;
+  orderId: string;
+  unlockedAt: string;
+  mode: "razorpay" | "demo";
+}
+
 export function ProjectWorkspaceModal({
   project,
   initialTab,
   currency,
-  unlocked,
+  unlockRecord,
   onClose,
   onUnlock,
   onNotify,
@@ -35,17 +51,23 @@ export function ProjectWorkspaceModal({
   project: ProjectItem | null;
   initialTab: WorkspaceTab;
   currency: "USD" | "INR";
-  unlocked: boolean;
+  unlockRecord: UnlockRecord | null;
   onClose: () => void;
-  onUnlock: (projectId: string) => void;
+  onUnlock: (record: UnlockRecord) => void;
   onNotify: (message: string) => void;
 }) {
+  const unlocked = Boolean(unlockRecord);
+  const liveRazorpay = isRazorpayLiveConfigured();
+
   const [tab, setTab] = useState<WorkspaceTab>(initialTab);
   const [selectedPath, setSelectedPath] = useState<string>("");
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const [promoInput, setPromoInput] = useState("");
   const [promoApplied, setPromoApplied] = useState(false);
+  const [buyerName, setBuyerName] = useState("");
+  const [buyerEmail, setBuyerEmail] = useState("");
   const [paying, setPaying] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     setTab(initialTab);
@@ -54,6 +76,7 @@ export function ProjectWorkspaceModal({
     setPromoInput("");
     setPromoApplied(false);
     setPaying(false);
+    setErrorMsg(null);
   }, [project, initialTab]);
 
   useEffect(() => {
@@ -112,22 +135,92 @@ export function ProjectWorkspaceModal({
     e.preventDefault();
     if (promoInput.trim().toUpperCase() === "STAGE20") {
       setPromoApplied(true);
-      onNotify("Promo code STAGE20 applied (20% off demo total).");
+      onNotify("Promo code STAGE20 applied (20% off).");
     } else {
       setPromoApplied(false);
-      onNotify("Try demo code STAGE20 for 20% off.");
+      onNotify("Try code STAGE20 for 20% off.");
     }
   }
 
-  function handleDemoCheckout() {
+  async function handleRazorpayCheckout() {
     if (!project || paying) return;
+    setErrorMsg(null);
     setPaying(true);
-    window.setTimeout(() => {
-      onUnlock(project.id);
+
+    try {
+      if (liveRazorpay) {
+        const order = await createRazorpayOrder({
+          projectId: project.id,
+          currency,
+          promoCode: promoApplied ? "STAGE20" : undefined,
+        });
+
+        await openRazorpayCheckout({
+          order,
+          projectTitle: project.title,
+          customerName: buyerName.trim() || undefined,
+          customerEmail: buyerEmail.trim() || undefined,
+          onSuccess: async (payload) => {
+            try {
+              const verified = await verifyRazorpayPayment({
+                projectId: project.id,
+                orderId: payload.razorpay_order_id,
+                paymentId: payload.razorpay_payment_id,
+                signature: payload.razorpay_signature,
+              });
+
+              if (!verified.verified) {
+                throw new Error("Razorpay signature could not be verified.");
+              }
+
+              onUnlock({
+                projectId: project.id,
+                paymentId: verified.paymentId,
+                orderId: verified.orderId,
+                unlockedAt: new Date().toISOString(),
+                mode: "razorpay",
+              });
+              setPaying(false);
+              setTab("files");
+              onNotify(`Payment verified (${verified.paymentId})! All files unlocked.`);
+            } catch (err) {
+              setPaying(false);
+              setErrorMsg(
+                err instanceof Error ? err.message : "Payment verification failed.",
+              );
+            }
+          },
+          onFailure: (message) => {
+            setPaying(false);
+            setErrorMsg(message);
+          },
+          onDismiss: () => {
+            setPaying(false);
+            onNotify("Razorpay checkout closed.");
+          },
+        });
+      } else {
+        // Test preview simulation when backend URL is not yet connected
+        window.setTimeout(() => {
+          const stamp = Date.now().toString(36).toUpperCase();
+          onUnlock({
+            projectId: project.id,
+            paymentId: `pay_demo_${stamp}`,
+            orderId: `order_demo_${stamp}`,
+            unlockedAt: new Date().toISOString(),
+            mode: "demo",
+          });
+          setPaying(false);
+          setTab("files");
+          onNotify(`Simulated Razorpay payment complete! All ${project.files.length} files unlocked.`);
+        }, 900);
+      }
+    } catch (err) {
       setPaying(false);
-      setTab("files");
-      onNotify(`${project.title} unlocked! All ${project.files.length} files are ready.`);
-    }, 950);
+      setErrorMsg(
+        err instanceof Error ? err.message : "Unable to start Razorpay checkout.",
+      );
+    }
   }
 
   return (
@@ -171,7 +264,7 @@ export function ProjectWorkspaceModal({
                   { id: "overview", label: "Overview", icon: Layers },
                   { id: "files", label: "Files & Code", icon: FolderOpen },
                   ...(!unlocked
-                    ? [{ id: "checkout" as const, label: "Checkout", icon: CreditCard }]
+                    ? [{ id: "checkout" as const, label: "Pay with Razorpay", icon: CreditCard }]
                     : []),
                 ] as const
               ).map(({ id, label, icon: Icon }) => {
@@ -211,7 +304,7 @@ export function ProjectWorkspaceModal({
                 onClick={() => setTab("checkout")}
               >
                 <CreditCard size={15} aria-hidden="true" />
-                Unlock · {formatPrice(baseUsd, baseInr, currency)}
+                Pay · {formatPrice(baseUsd, baseInr, currency)}
               </button>
             )}
           </div>
@@ -316,16 +409,18 @@ export function ProjectWorkspaceModal({
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ duration: 0.2 }}
                 >
-                  {unlocked && (
+                  {unlocked && unlockRecord && (
                     <div className="unlocked-banner">
                       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                         <CheckCircle2 size={20} color="#2563eb" aria-hidden="true" />
                         <div>
                           <strong style={{ display: "block", color: "#0f2a5e", fontSize: "0.94rem" }}>
-                            Project unlocked — full source access active
+                            {unlockRecord.mode === "razorpay"
+                              ? "Razorpay payment verified — full code unlocked"
+                              : "Unlocked (Razorpay test preview) — full code active"}
                           </strong>
-                          <span style={{ color: "#426299", fontSize: "0.82rem" }}>
-                            Inspect every file below, copy snippets, or download the complete ZIP archive.
+                          <span style={{ color: "#426299", fontSize: "0.8rem" }}>
+                            Payment ID: <code>{unlockRecord.paymentId}</code>
                           </span>
                         </div>
                       </div>
@@ -416,8 +511,8 @@ export function ProjectWorkspaceModal({
                               </div>
                               <h4>Unlock all {project.files.length} project files</h4>
                               <p>
-                                Complete the demo payment to inspect the full source code,
-                                copy individual modules, and download the complete `.zip` project.
+                                Pay securely via Razorpay to inspect full source code, copy
+                                individual modules, and download the complete `.zip` project.
                               </p>
                               <button
                                 type="button"
@@ -426,7 +521,7 @@ export function ProjectWorkspaceModal({
                                 onClick={() => setTab("checkout")}
                               >
                                 <Sparkles size={15} aria-hidden="true" />
-                                Unlock now · {formatPrice(baseUsd, baseInr, currency)}
+                                Pay with Razorpay · {formatPrice(baseUsd, baseInr, currency)}
                               </button>
                             </div>
                           </div>
@@ -446,10 +541,23 @@ export function ProjectWorkspaceModal({
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ duration: 0.2 }}
                 >
-                  <div className="checkout-notice">
-                    <strong>Demo checkout preview:</strong> This static GitHub Pages build
-                    does not process real payments or ask for card numbers. Confirm below
-                    to simulate payment and unlock all project files immediately in your browser.
+                  <div className="checkout-notice" style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+                    <ShieldCheck size={18} color="#2563eb" style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+                    <div>
+                      {liveRazorpay ? (
+                        <>
+                          <strong>Razorpay Live/Test Checkout connected.</strong> Orders are created
+                          and HMAC-SHA256 signatures verified on your backend before unlocking files.
+                        </>
+                      ) : (
+                        <>
+                          <strong>Razorpay integration ready (Preview Mode):</strong> Add{" "}
+                          <code>NEXT_PUBLIC_RAZORPAY_API_BASE</code> and deploy{" "}
+                          <code>backend/razorpay-server/</code> to open the live Razorpay modal.
+                          Clicking below simulates the verified Razorpay unlock right now.
+                        </>
+                      )}
+                    </div>
                   </div>
 
                   <div className="checkout-summary">
@@ -461,6 +569,10 @@ export function ProjectWorkspaceModal({
                       <span>Included source files</span>
                       <span>{project.files.length} files + .zip export</span>
                     </div>
+                    <div className="summary-line">
+                      <span>Accepted methods</span>
+                      <span>UPI · Cards · Netbanking · Wallets</span>
+                    </div>
                     {promoApplied && (
                       <div className="summary-line" style={{ color: "#1d4ed8", fontWeight: 700 }}>
                         <span>Promo (STAGE20 · 20% off)</span>
@@ -468,9 +580,26 @@ export function ProjectWorkspaceModal({
                       </div>
                     )}
                     <div className="summary-line total">
-                      <span>Demo total</span>
+                      <span>Payable total ({currency})</span>
                       <span>{formatPrice(finalUsd, finalInr, currency)}</span>
                     </div>
+                  </div>
+
+                  <div className="buyer-fields">
+                    <input
+                      type="text"
+                      value={buyerName}
+                      onChange={(e) => setBuyerName(e.target.value)}
+                      placeholder="Full name (optional, Razorpay prefill)"
+                      aria-label="Full name"
+                    />
+                    <input
+                      type="email"
+                      value={buyerEmail}
+                      onChange={(e) => setBuyerEmail(e.target.value)}
+                      placeholder="Email address (optional, receipt prefill)"
+                      aria-label="Email address"
+                    />
                   </div>
 
                   <form className="promo-row" onSubmit={handleApplyPromo}>
@@ -486,25 +615,38 @@ export function ProjectWorkspaceModal({
                     </button>
                   </form>
 
+                  {errorMsg && (
+                    <div className="checkout-error" role="alert">
+                      <AlertCircle size={16} aria-hidden="true" />
+                      <span>{errorMsg}</span>
+                    </div>
+                  )}
+
                   <button
                     type="button"
                     className="btn btn-primary"
                     disabled={paying}
-                    style={{ width: "100%", marginTop: 20, paddingBlock: 14 }}
-                    onClick={handleDemoCheckout}
+                    style={{ width: "100%", marginTop: 18, paddingBlock: 14 }}
+                    onClick={handleRazorpayCheckout}
                   >
                     {paying ? (
                       <>
                         <span className="spinner" aria-hidden="true" />
-                        Verifying &amp; unlocking files...
+                        {liveRazorpay ? "Connecting to Razorpay..." : "Simulating Razorpay verification..."}
                       </>
                     ) : (
                       <>
-                        <LockOpen size={16} aria-hidden="true" />
-                        Complete demo payment &amp; unlock code
+                        <CreditCard size={16} aria-hidden="true" />
+                        {liveRazorpay
+                          ? `Pay ${formatPrice(finalUsd, finalInr, currency)} with Razorpay`
+                          : `Simulate Razorpay payment (${formatPrice(finalUsd, finalInr, currency)})`}
                       </>
                     )}
                   </button>
+
+                  <p className="rzp-caption">
+                    Secured by Razorpay Standard Checkout · Never shares card secrets with StageVerge
+                  </p>
                 </motion.div>
               )}
             </AnimatePresence>

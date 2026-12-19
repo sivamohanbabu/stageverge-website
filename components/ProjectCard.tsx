@@ -89,7 +89,7 @@ export function ProjectCard({
             ) : (
               <>
                 <strong>{formatPrice(project.priceUsd, project.priceInr, currency)}</strong>
-                <span>Demo unlock</span>
+                <span>via Razorpay</span>
               </>
             )}
           </div>

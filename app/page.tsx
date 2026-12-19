@@ -22,13 +22,14 @@ import { HeroSection } from "@/components/HeroSection";
 import { ProjectCard } from "@/components/ProjectCard";
 import {
   ProjectWorkspaceModal,
+  type UnlockRecord,
   type WorkspaceTab,
 } from "@/components/ProjectWorkspaceModal";
 import { LibraryDrawer } from "@/components/LibraryDrawer";
 import { DatasetSection } from "@/components/DatasetSection";
 import { FaqSection } from "@/components/FaqSection";
 
-const UNLOCK_STORAGE_KEY = "stageverge_unlocked_projects_v1";
+const UNLOCK_STORAGE_KEY = "stageverge_unlocked_projects_v2";
 
 interface ToastItem {
   id: number;
@@ -39,8 +40,8 @@ export default function HomePage() {
   const [category, setCategory] = useState<ProjectCategory>("All projects");
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState<"featured" | "price-asc" | "price-desc" | "files">("featured");
-  const [currency, setCurrency] = useState<"USD" | "INR">("USD");
-  const [unlockedIds, setUnlockedIds] = useState<string[]>([]);
+  const [currency, setCurrency] = useState<"USD" | "INR">("INR");
+  const [unlockMap, setUnlockMap] = useState<Record<string, UnlockRecord>>({});
   const [modalProject, setModalProject] = useState<ProjectItem | null>(null);
   const [modalTab, setModalTab] = useState<WorkspaceTab>("overview");
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -51,7 +52,9 @@ export default function HomePage() {
       const saved = window.localStorage.getItem(UNLOCK_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) setUnlockedIds(parsed);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          setUnlockMap(parsed as Record<string, UnlockRecord>);
+        }
       }
     } catch {
       // ignore invalid storage
@@ -66,10 +69,9 @@ export default function HomePage() {
     }, 3000);
   }
 
-  function unlockProject(projectId: string) {
-    setUnlockedIds((prev) => {
-      if (prev.includes(projectId)) return prev;
-      const next = [...prev, projectId];
+  function unlockProject(record: UnlockRecord) {
+    setUnlockMap((prev) => {
+      const next = { ...prev, [record.projectId]: record };
       try {
         window.localStorage.setItem(UNLOCK_STORAGE_KEY, JSON.stringify(next));
       } catch {
@@ -80,14 +82,16 @@ export default function HomePage() {
   }
 
   function resetDemoLocks() {
-    setUnlockedIds([]);
+    setUnlockMap({});
     try {
       window.localStorage.removeItem(UNLOCK_STORAGE_KEY);
     } catch {
       // ignore
     }
-    notify("Demo locks reset. You can test the checkout flow again.");
+    notify("Unlocks reset. You can test the Razorpay flow again.");
   }
+
+  const unlockedIds = useMemo(() => Object.keys(unlockMap), [unlockMap]);
 
   const totalFiles = useMemo(
     () => PROJECTS.reduce((acc, p) => acc + p.files.length, 0),
@@ -209,8 +213,8 @@ export default function HomePage() {
                   },
                   {
                     icon: CreditCard,
-                    title: "2. Complete checkout & unlock",
-                    copy: "Test the instant demo payment flow (try promo code STAGE20) to unlock source access immediately.",
+                    title: "2. Pay securely with Razorpay",
+                    copy: "Supports UPI, Cards, Netbanking, and Wallets in INR or USD with HMAC-SHA256 server verification (promo: STAGE20).",
                   },
                   {
                     icon: Download,
@@ -370,7 +374,7 @@ export default function HomePage() {
                     onClick={() => openWorkspace(PROJECTS[0], unlockedIds.includes(PROJECTS[0].id) ? "files" : "checkout")}
                   >
                     <Sparkles size={16} aria-hidden="true" />
-                    {unlockedIds.includes(PROJECTS[0].id) ? "Open unlocked code" : "Try demo unlock"}
+                    {unlockedIds.includes(PROJECTS[0].id) ? "Open unlocked code" : "Pay with Razorpay"}
                   </button>
                   <button
                     type="button"
@@ -409,7 +413,7 @@ export default function HomePage() {
           project={modalProject}
           initialTab={modalTab}
           currency={currency}
-          unlocked={modalProject ? unlockedIds.includes(modalProject.id) : false}
+          unlockRecord={modalProject ? unlockMap[modalProject.id] ?? null : null}
           onClose={() => setModalProject(null)}
           onUnlock={unlockProject}
           onNotify={notify}
@@ -418,6 +422,7 @@ export default function HomePage() {
         <LibraryDrawer
           open={libraryOpen}
           unlockedProjects={unlockedProjects}
+          unlockMap={unlockMap}
           onClose={() => setLibraryOpen(false)}
           onOpenProject={(project) => openWorkspace(project, "files")}
           onResetAll={resetDemoLocks}

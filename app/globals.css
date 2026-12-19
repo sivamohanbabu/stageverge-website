@@ -1634,9 +1634,50 @@ pre {
 }
 
 .promo-row {
-  margin-top: 16px;
+  margin-top: 12px;
   display: flex;
   gap: 10px;
+}
+
+.buyer-fields {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.buyer-fields input {
+  padding: 10px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--blue-200);
+  background: var(--white);
+  font-size: 0.86rem;
+  outline: none;
+}
+
+.buyer-fields input:focus {
+  border-color: var(--blue-500);
+}
+
+.checkout-error {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--blue-50);
+  border: 1px solid var(--blue-300);
+  color: var(--blue-900);
+  font-size: 0.84rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rzp-caption {
+  margin-top: 12px;
+  text-align: center;
+  font-size: 0.76rem;
+  color: var(--blue-muted);
 }
 
 .promo-row input {
@@ -1822,6 +1863,10 @@ pre {
 
   .search-box input {
     width: 100%;
+  }
+
+  .buyer-fields {
+    grid-template-columns: 1fr;
   }
 
   .cta-panel {
