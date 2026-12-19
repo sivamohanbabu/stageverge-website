@@ -531,10 +531,13 @@ export default function HomePage() {
         </div>
 
         <HybridRagChat
-          onOpenProject={(projectId) => {
+          orderMap={orderMap}
+          onOpenProject={(projectId, tab = "overview") => {
             const target = PROJECTS.find((p) => p.id === projectId);
-            if (target) openWorkspace(target, "overview");
+            if (target) openWorkspace(target, tab);
           }}
+          onMarkPending={markPending}
+          onUnlock={unlockProject}
           onNotify={notify}
         />
       </div>

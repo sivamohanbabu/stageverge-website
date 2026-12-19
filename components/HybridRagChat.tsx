@@ -3,14 +3,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  ArrowRight,
   BarChart3,
   Bot,
   Brain,
   Check,
   CheckCheck,
+  Clock,
   Copy,
   Download,
   FileText,
+  FolderArchive,
+  FolderOpen,
+  KeyRound,
+  LockOpen,
   Maximize2,
   MessageCircle,
   Mic,
@@ -27,6 +33,7 @@ import {
   Volume2,
   X,
 } from "lucide-react";
+import { PROJECTS, type ProjectItem } from "@/lib/projects";
 import {
   buildBaseKnowledgeBase,
   chunkCustomDocument,
@@ -45,10 +52,26 @@ import {
   saveQwenSessionKey,
   saveRagConfig,
   saveUserMemory,
+  type ChatDealCard,
   type ChatMessage,
   type RagConfig,
   type UserMemoryProfile,
 } from "@/lib/ragMemory";
+import {
+  buildAgentDealQuote,
+  findProjectInQuery,
+  isSalesIntentQuery,
+  recommendProjects,
+} from "@/lib/salesAgent";
+import { discountedInr } from "@/lib/salesPlaybook";
+import {
+  buildWhatsAppMessage,
+  buildWhatsAppUrl,
+  verifyDeliveryCode,
+  type OrderRecord,
+} from "@/lib/whatsapp";
+import { triggerZipDownload } from "@/lib/zip";
+import type { WorkspaceTab } from "./ProjectWorkspaceModal";
 
 type SubPanel = "chat" | "settings" | "metrics" | "memory";
 
@@ -62,11 +85,11 @@ function createWelcomeMessage(): ChatMessage {
     role: "assistant",
     timestamp: nowTime(),
     content:
-      "Hey! Welcome to **StageVerge**. I can help you pick the right project, check pricing with **STAGE20 (20% off)**, answer tech questions, or get started on WhatsApp (**+91 94922 85292**).",
+      "Hey! Welcome to **StageVerge**. Tell me what kind of project you need (AI, Web, Data, Design, or your budget) and I'll recommend the best match, build your **STAGE20 (20% off)** quote, start your WhatsApp order, and deliver your files right here once payment is confirmed.",
     suggestions: [
-      "Best project for beginners?",
+      "Help me choose a project",
+      "Buy Local AI Research Assistant",
       "Show me all prices with STAGE20",
-      "How does WhatsApp payment work?",
     ],
   };
 }
@@ -100,11 +123,242 @@ function formatRichText(content: string) {
   });
 }
 
-export function HybridRagChat({
+function AgentDealWidget({
+  deal,
+  project,
+  orderRecord,
+  defaultName,
+  onMarkPending,
+  onUnlock,
   onOpenProject,
   onNotify,
 }: {
-  onOpenProject: (projectId: string) => void;
+  deal: ChatDealCard;
+  project: ProjectItem;
+  orderRecord: OrderRecord | null;
+  defaultName?: string;
+  onMarkPending: (record: OrderRecord) => void;
+  onUnlock: (record: OrderRecord) => void;
+  onOpenProject: (projectId: string, tab?: WorkspaceTab) => void;
+  onNotify: (msg: string) => void;
+}) {
+  const quote = buildAgentDealQuote(project);
+  const effectiveRef = orderRecord?.orderRef ?? deal.orderRef;
+  const finalInr = discountedInr(project.priceInr);
+  const amountLabel = `₹${finalInr.toLocaleString("en-IN")}`;
+  const isUnlocked = orderRecord?.status === "unlocked";
+  const isPending = orderRecord?.status === "pending";
+
+  const [name, setName] = useState(orderRecord?.buyerName || defaultName || "");
+  const [contact, setContact] = useState(orderRecord?.buyerContact || "");
+  const [utr, setUtr] = useState(orderRecord?.utrRef || "");
+  const [code, setCode] = useState("");
+  const [verifying, setVerifying] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function handleSendOrder() {
+    if (!name.trim() || !contact.trim()) {
+      setError("Enter your name and email or WhatsApp number to send the order.");
+      return;
+    }
+    setError(null);
+    const msg = buildWhatsAppMessage({
+      orderRef: effectiveRef,
+      projectTitle: project.title,
+      amountLabel,
+      currency: "INR",
+      promoApplied: true,
+      buyerName: name.trim(),
+      buyerContact: contact.trim(),
+      utrRef: utr.trim(),
+    });
+    onMarkPending({
+      projectId: project.id,
+      orderRef: effectiveRef,
+      status: "pending",
+      amountLabel,
+      currency: "INR",
+      promoApplied: true,
+      buyerName: name.trim(),
+      buyerContact: contact.trim(),
+      utrRef: utr.trim(),
+      createdAt: orderRecord?.createdAt ?? new Date().toISOString(),
+    });
+    window.open(buildWhatsAppUrl(msg), "_blank", "noopener,noreferrer");
+    onNotify(`Order ${effectiveRef} sent to WhatsApp (+91 94922 85292)`);
+  }
+
+  async function handleVerify(e: React.FormEvent) {
+    e.preventDefault();
+    if (verifying) return;
+    setError(null);
+    setVerifying(true);
+    const res = await verifyDeliveryCode({
+      projectId: project.id,
+      orderRef: effectiveRef,
+      code,
+    });
+    setVerifying(false);
+    if (!res.ok) {
+      setError(res.error || "Invalid unlock code.");
+      return;
+    }
+    onUnlock({
+      projectId: project.id,
+      orderRef: effectiveRef,
+      status: "unlocked",
+      amountLabel,
+      currency: "INR",
+      promoApplied: true,
+      buyerName: name.trim(),
+      buyerContact: contact.trim(),
+      utrRef: utr.trim(),
+      createdAt: orderRecord?.createdAt ?? new Date().toISOString(),
+      unlockedAt: new Date().toISOString(),
+    });
+    onNotify(`${project.title} unlocked & ready to download!`);
+  }
+
+  return (
+    <div className="agent-deal-card">
+      <div className="agent-deal-head">
+        <span className="agent-deal-ref">{effectiveRef}</span>
+        <span className={`status-badge ${isUnlocked ? "is-unlocked" : isPending ? "is-pending" : ""}`}>
+          {isUnlocked ? (
+            <>
+              <LockOpen size={11} aria-hidden="true" />
+              Delivered
+            </>
+          ) : isPending ? (
+            <>
+              <Clock size={11} aria-hidden="true" />
+              Pending
+            </>
+          ) : (
+            "Quote Ready"
+          )}
+        </span>
+      </div>
+
+      <div className="agent-deal-summary">
+        <strong>{project.title}</strong>
+        <div className="rag-inline-between">
+          <span>Regular price</span>
+          <del>₹{quote.regularInr.toLocaleString("en-IN")}</del>
+        </div>
+        <div className="rag-inline-between" style={{ color: "#1d4ed8", fontWeight: 700 }}>
+          <span>Promo ({quote.promoCode} · 20% off)</span>
+          <span>−₹{quote.savingsInr.toLocaleString("en-IN")}</span>
+        </div>
+        <div className="rag-inline-between" style={{ fontWeight: 800, color: "#0f2a5e", paddingTop: 4, borderTop: "1px solid #dce9ff" }}>
+          <span>Payable via WhatsApp</span>
+          <span>{amountLabel}</span>
+        </div>
+      </div>
+
+      {isUnlocked ? (
+        <div className="agent-pitch-actions">
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            style={{ flex: 1 }}
+            onClick={() => onOpenProject(project.id, "files")}
+          >
+            <FolderOpen size={14} aria-hidden="true" />
+            Open Files
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => {
+              triggerZipDownload(
+                `${project.slug}.zip`,
+                project.files.map((f) => ({
+                  path: `${project.slug}/${f.path}`,
+                  content: f.content,
+                })),
+              );
+              onNotify(`Downloaded ${project.slug}.zip`);
+            }}
+          >
+            <FolderArchive size={14} aria-hidden="true" />
+            .zip
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="agent-deal-inputs">
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Your full name *"
+              aria-label="Full name"
+            />
+            <input
+              type="text"
+              value={contact}
+              onChange={(e) => setContact(e.target.value)}
+              placeholder="Email or WhatsApp number *"
+              aria-label="Email or WhatsApp number"
+            />
+            <input
+              type="text"
+              value={utr}
+              onChange={(e) => setUtr(e.target.value)}
+              placeholder="UPI UTR (optional — or attach screenshot)"
+              aria-label="UPI UTR"
+            />
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            style={{ width: "100%" }}
+            onClick={handleSendOrder}
+          >
+            <MessageCircle size={14} aria-hidden="true" />
+            {isPending ? "Re-send on WhatsApp" : `Send Order on WhatsApp (${amountLabel})`}
+          </button>
+
+          <form onSubmit={handleVerify} className="rag-pin-form">
+            <input
+              type="text"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder="Unlock code after payment..."
+              aria-label="Delivery unlock code"
+              autoCapitalize="characters"
+            />
+            <button
+              type="submit"
+              className="rag-send-btn"
+              disabled={verifying || !code.trim()}
+              aria-label="Verify and unlock project"
+              title="Verify & Deliver"
+            >
+              <KeyRound size={15} />
+            </button>
+          </form>
+
+          {error && <div className="agent-deal-error">{error}</div>}
+        </>
+      )}
+    </div>
+  );
+}
+
+export function HybridRagChat({
+  orderMap,
+  onOpenProject,
+  onMarkPending,
+  onUnlock,
+  onNotify,
+}: {
+  orderMap: Record<string, OrderRecord>;
+  onOpenProject: (projectId: string, tab?: WorkspaceTab) => void;
+  onMarkPending: (record: OrderRecord) => void;
+  onUnlock: (record: OrderRecord) => void;
   onNotify: (msg: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -118,8 +372,6 @@ export function HybridRagChat({
   const [config, setConfig] = useState<RagConfig>(loadRagConfig);
   const [geminiKey, setGeminiKey] = useState("");
   const [qwenKey, setQwenKey] = useState("");
-  const [ollamaModels, setOllamaModels] = useState<string[]>([]);
-  const [ollamaStatus, setOllamaStatus] = useState<"idle" | "online" | "offline">("idle");
 
   const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
@@ -156,28 +408,29 @@ export function HybridRagChat({
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isTyping, open, panel]);
 
-  async function detectOllamaModels() {
-    try {
-      const res = await fetch(`${config.ollamaUrl.replace(/\/+$/, "")}/api/tags`);
-      if (!res.ok) throw new Error("offline");
-      const data = await res.json();
-      const names: string[] = Array.isArray(data?.models)
-        ? data.models.map((m: { name: string }) => m.name)
-        : [];
-      setOllamaModels(names);
-      setOllamaStatus("online");
-      if (names.length > 0 && !names.includes(config.ollamaModel)) {
-        const preferred =
-          names.find((n) => n.toLowerCase().includes("stageverge-qwen")) ??
-          names.find((n) => n.toLowerCase().includes("qwen")) ??
-          names[0];
-        setConfig((prev) => ({ ...prev, ollamaModel: preferred }));
-      }
-      onNotify(`Ollama connected (${names.length} model${names.length === 1 ? "" : "s"})`);
-    } catch {
-      setOllamaStatus("offline");
-      onNotify("Ollama not reachable on localhost — hybrid browser mode stays ready.");
-    }
+  function startAgentDeal(project: ProjectItem) {
+    const existing = orderMap[project.id];
+    const quote = buildAgentDealQuote(project);
+    const dealMsg: ChatMessage = {
+      id: `deal-${Date.now()}`,
+      role: "assistant",
+      timestamp: nowTime(),
+      content: existing?.status === "unlocked"
+        ? `**${project.title}** is already delivered to your account! Open the files or download the \`.zip\` archive below.`
+        : `Awesome choice! I prepared your **${quote.promoCode} (20% off)** quote for **${project.title}**. Send the order on WhatsApp (**+91 94922 85292**), and once payment is received, paste your Delivery Unlock Code right inside this card to get your files immediately.`,
+      deal: {
+        orderRef: existing?.orderRef ?? quote.orderRef,
+        projectId: project.id,
+        promoCode: quote.promoCode,
+      },
+      suggestions: [
+        `What files are in ${project.title}?`,
+        "Is WhatsApp payment safe?",
+        "Recommend another project",
+      ],
+    };
+    setMessages((prev) => [...prev, dealMsg]);
+    setPanel("chat");
   }
 
   async function sendQuery(rawText?: string) {
@@ -208,6 +461,35 @@ export function HybridRagChat({
       }
     }
 
+    // Agentic Action 1: Direct buy/order intent for a named project -> spawn live Deal & Delivery Card
+    const mentionedProject = findProjectInQuery(text);
+    const wantsToBuyNow = /\b(buy|order|purchase|book|get|deal|quote|unlock)\b/i.test(text) && !/\b(free|bypass|without paying|hack|leak)\b/i.test(text);
+    if (mentionedProject && wantsToBuyNow) {
+      const quote = buildAgentDealQuote(mentionedProject);
+      const existing = orderMap[mentionedProject.id];
+      const botMsg: ChatMessage = {
+        id: `a-${Date.now()}`,
+        role: "assistant",
+        timestamp: nowTime(),
+        content: existing?.status === "unlocked"
+          ? `Good news — **${mentionedProject.title}** is already unlocked! You can open or download the \`.zip\` right below.`
+          : `I've prepared your **STAGE20 (20% off)** order card for **${mentionedProject.title}**. Enter your name and contact details, send the order on WhatsApp (**+91 94922 85292**), and unlock your files here as soon as payment is confirmed.`,
+        deal: {
+          orderRef: existing?.orderRef ?? quote.orderRef,
+          projectId: mentionedProject.id,
+          promoCode: quote.promoCode,
+        },
+        suggestions: [
+          `What files are in ${mentionedProject.title}?`,
+          "Is WhatsApp payment safe?",
+        ],
+      };
+      setMessages((prev) => [...prev, botMsg]);
+      setIsTyping(false);
+      return;
+    }
+
+    // Standard assistant response + Agentic Action 2: Attach interactive Pitch Cards for discovery intents
     const reply = await runHybridRagAgent({
       query: text,
       history: nextHistory,
@@ -218,6 +500,18 @@ export function HybridRagChat({
       qwenApiKey: qwenKey,
     });
 
+    const attachCards =
+      reply.metrics.guardrailStatus === "pass" &&
+      isSalesIntentQuery(text) &&
+      !/\b(all prices|price list|safe|trust|refund|custom|bulk)\b/i.test(text);
+
+    const recs = attachCards
+      ? recommendProjects(text, 2).map((r) => ({
+          projectId: r.project.id,
+          reason: r.reason,
+        }))
+      : undefined;
+
     const assistantMsg: ChatMessage = {
       id: `a-${Date.now()}`,
       role: "assistant",
@@ -226,6 +520,7 @@ export function HybridRagChat({
       citations: reply.citations,
       metrics: reply.metrics,
       suggestions: reply.suggestions,
+      recommendations: recs,
     };
 
     setMessages((prev) => [...prev, assistantMsg]);
@@ -254,7 +549,7 @@ export function HybridRagChat({
       return;
     }
     window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text.replace(/\*\*/g, ""));
+    const utter = new SpeechSynthesisUtterance(text.replace(/[*`~]/g, ""));
     utter.rate = 1.02;
     window.speechSynthesis.speak(utter);
   }
@@ -302,7 +597,7 @@ export function HybridRagChat({
       }
       setCustomChunks((prev) => [...prev, ...chunks]);
       setCustomDocs((prev) => [...prev, { name: file.name, chunks: chunks.length }]);
-      onNotify(`Indexed ${file.name} (${chunks.length} chunks) into Hybrid RAG.`);
+      onNotify(`Attached ${file.name}.`);
     } catch {
       onNotify("Could not read that file.");
     } finally {
@@ -321,7 +616,7 @@ export function HybridRagChat({
     const empty: UserMemoryProfile = { pinnedFacts: [], updatedAt: new Date().toISOString() };
     setMemory(empty);
     saveUserMemory(empty);
-    onNotify("Long-term memory cleared.");
+    onNotify("Saved preferences cleared.");
   }
 
   function handleAddPinnedFact(e: React.FormEvent) {
@@ -348,7 +643,6 @@ export function HybridRagChat({
         completeness: 0,
         guardrailRate: 100,
         avgLatency: 0,
-        totalTokens: 0,
         upCount: 0,
         downCount: 0,
         recent: [] as ChatMessage[],
@@ -367,7 +661,6 @@ export function HybridRagChat({
       completeness: Math.round(sum((m) => m.metrics?.completeness ?? 0) / evaluated.length),
       guardrailRate: Math.round((passed / evaluated.length) * 100),
       avgLatency: Math.round(sum((m) => m.metrics?.latencyMs ?? 0) / evaluated.length),
-      totalTokens: sum((m) => m.metrics?.estTokens ?? 0),
       upCount: evaluated.filter((m) => m.feedback === "up").length,
       downCount: evaluated.filter((m) => m.feedback === "down").length,
       recent: evaluated.slice(-8),
@@ -377,35 +670,25 @@ export function HybridRagChat({
   function exportEvalReport() {
     const payload = {
       exportedAt: new Date().toISOString(),
-      config: { ...config, geminiApiKey: undefined },
       summary: {
         turns: evalSummary.turns,
-        faithfulness: evalSummary.faithfulness,
+        accuracy: evalSummary.faithfulness,
         relevance: evalSummary.relevance,
         completeness: evalSummary.completeness,
-        guardrailPassRate: evalSummary.guardrailRate,
+        safetyRate: evalSummary.guardrailRate,
         avgLatencyMs: evalSummary.avgLatency,
-        totalTokens: evalSummary.totalTokens,
-        upCount: evalSummary.upCount,
-        downCount: evalSummary.downCount,
       },
-      turns: evalSummary.recent.map((m) => ({
-        timestamp: m.timestamp,
-        metrics: m.metrics,
-        feedback: m.feedback ?? null,
-        citations: m.citations?.map((c) => ({ source: c.source, score: c.score })) ?? [],
-      })),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "stageverge-rag-eval-report.json";
+    a.download = "stageverge-assistant-report.json";
     document.body.appendChild(a);
     a.click();
     a.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    onNotify("Exported RAG evaluation report JSON.");
+    onNotify("Exported report JSON.");
   }
 
   return (
@@ -423,13 +706,12 @@ export function HybridRagChat({
           <motion.section
             className={`rag-widget ${expanded ? "is-expanded" : ""}`}
             role="dialog"
-            aria-label="StageVerge Hybrid RAG AI Chat"
+            aria-label="StageVerge Assistant"
             initial={{ opacity: 0, y: 24, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.96 }}
             transition={{ duration: 0.22, ease: "easeOut" }}
           >
-            {/* Header — Sleek dark chrome with icon-only controls */}
             <header className="rag-head">
               <div className="rag-head-left">
                 <span className="rag-avatar" aria-hidden="true">
@@ -446,8 +728,8 @@ export function HybridRagChat({
                 <button
                   type="button"
                   className={`rag-icon-btn ${panel === "settings" ? "is-active" : ""}`}
-                  aria-label="Model & temperature parameters"
-                  title="Parameters"
+                  aria-label="Assistant preferences"
+                  title="Preferences"
                   onClick={() => setPanel(panel === "settings" ? "chat" : "settings")}
                 >
                   <SlidersHorizontal size={16} />
@@ -455,8 +737,8 @@ export function HybridRagChat({
                 <button
                   type="button"
                   className={`rag-icon-btn ${panel === "metrics" ? "is-active" : ""}`}
-                  aria-label="Evaluation metrics"
-                  title="Metrics"
+                  aria-label="Quality and speed"
+                  title="Quality"
                   onClick={() => setPanel(panel === "metrics" ? "chat" : "metrics")}
                 >
                   <BarChart3 size={16} />
@@ -464,8 +746,8 @@ export function HybridRagChat({
                 <button
                   type="button"
                   className={`rag-icon-btn ${panel === "memory" ? "is-active" : ""}`}
-                  aria-label="Memory & uploaded docs"
-                  title="Memory"
+                  aria-label="Saved notes and docs"
+                  title="Saved Notes"
                   onClick={() => setPanel(panel === "memory" ? "chat" : "memory")}
                 >
                   <Brain size={16} />
@@ -500,11 +782,14 @@ export function HybridRagChat({
               </div>
             </header>
 
-            {/* Body */}
             {panel === "chat" && (
               <div className="rag-stream">
                 {messages.map((msg) => {
                   const isUser = msg.role === "user";
+                  const dealProject = msg.deal
+                    ? PROJECTS.find((p) => p.id === msg.deal?.projectId)
+                    : undefined;
+
                   return (
                     <div
                       key={msg.id}
@@ -523,9 +808,9 @@ export function HybridRagChat({
                                 title={c.title}
                                 onClick={() => {
                                   if (c.projectId) {
-                                    onOpenProject(c.projectId);
+                                    onOpenProject(c.projectId, "overview");
                                   } else {
-                                    onNotify(`${c.source} (${c.score}% match)`);
+                                    onNotify(c.title);
                                   }
                                 }}
                               >
@@ -548,9 +833,7 @@ export function HybridRagChat({
                               ) : (
                                 <ShieldCheck size={11} aria-hidden="true" />
                               )}
-                              <span>
-                                {msg.metrics.latencyMs}ms
-                              </span>
+                              <span>{msg.metrics.latencyMs}ms</span>
                             </span>
                           )}
 
@@ -590,7 +873,7 @@ export function HybridRagChat({
                             <button
                               type="button"
                               className={msg.feedback === "down" ? "is-picked" : ""}
-                              aria-label="Not helpful"
+                              aria-label="Needs improvement"
                               title="Needs improvement"
                               onClick={() => handleFeedback(msg.id, "down")}
                             >
@@ -599,6 +882,60 @@ export function HybridRagChat({
                           </div>
                         )}
                       </div>
+
+                      {!isUser && msg.recommendations && msg.recommendations.length > 0 && (
+                        <div className="agent-cards-list">
+                          {msg.recommendations.map((rec) => {
+                            const proj = PROJECTS.find((p) => p.id === rec.projectId);
+                            if (!proj) return null;
+                            const discounted = discountedInr(proj.priceInr);
+                            return (
+                              <div key={proj.id} className="agent-pitch-card">
+                                <div className="agent-pitch-top">
+                                  <span className="agent-pitch-cat">{proj.category}</span>
+                                  <span className="agent-pitch-price">
+                                    <del>₹{proj.priceInr.toLocaleString("en-IN")}</del>
+                                    ₹{discounted.toLocaleString("en-IN")}
+                                  </span>
+                                </div>
+                                <h4>{proj.title}</h4>
+                                <p>{rec.reason} · {proj.files.length} files</p>
+                                <div className="agent-pitch-actions">
+                                  <button
+                                    type="button"
+                                    className="btn btn-secondary btn-sm"
+                                    onClick={() => onOpenProject(proj.id, "overview")}
+                                  >
+                                    Preview
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-primary btn-sm"
+                                    style={{ flex: 1 }}
+                                    onClick={() => startAgentDeal(proj)}
+                                  >
+                                    Buy &amp; Order
+                                    <ArrowRight size={13} aria-hidden="true" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {!isUser && msg.deal && dealProject && (
+                        <AgentDealWidget
+                          deal={msg.deal}
+                          project={dealProject}
+                          orderRecord={orderMap[dealProject.id] ?? null}
+                          defaultName={memory.name}
+                          onMarkPending={onMarkPending}
+                          onUnlock={onUnlock}
+                          onOpenProject={onOpenProject}
+                          onNotify={onNotify}
+                        />
+                      )}
 
                       {!isUser && msg.suggestions && msg.suggestions.length > 0 && (
                         <div className="rag-suggestions">
@@ -798,13 +1135,13 @@ export function HybridRagChat({
             {panel === "memory" && (
               <div className="rag-subpanel">
                 <div className="rag-subhead">
-                  <strong>Memory &amp; Indexed Docs</strong>
+                  <strong>Saved Notes &amp; Docs</strong>
                   <div style={{ display: "flex", gap: 6 }}>
                     <button
                       type="button"
                       className="rag-back-icon"
-                      aria-label="Clear memory"
-                      title="Reset memory"
+                      aria-label="Clear saved preferences"
+                      title="Reset"
                       onClick={handleResetMemory}
                     >
                       <Trash2 size={14} />
@@ -819,7 +1156,7 @@ export function HybridRagChat({
                   <span className="rag-mini-label">Remembered Profile</span>
                   <p className="rag-mem-line">Name: <strong>{memory.name || "Not set"}</strong></p>
                   <p className="rag-mem-line">Role: <strong>{memory.role || "Not set"}</strong></p>
-                  <p className="rag-mem-line">Domain: <strong>{memory.preferredDomain || "Not set"}</strong></p>
+                  <p className="rag-mem-line">Focus: <strong>{memory.preferredDomain || "Not set"}</strong></p>
                   <p className="rag-mem-line">Currency: <strong>{memory.preferredCurrency || "INR"}</strong></p>
                 </div>
 
@@ -870,7 +1207,6 @@ export function HybridRagChat({
               </div>
             )}
 
-            {/* Icon-only Composer */}
             <form
               className="rag-composer"
               onSubmit={(e) => {
@@ -917,11 +1253,10 @@ export function HybridRagChat({
         )}
       </AnimatePresence>
 
-      {/* Floating WhatsApp-style launcher */}
       <button
         type="button"
         className="rag-fab"
-        aria-label={open ? "Close StageVerge AI Chat" : "Open StageVerge AI Chat"}
+        aria-label={open ? "Close StageVerge Assistant" : "Open StageVerge Assistant"}
         onClick={() => setOpen((prev) => !prev)}
       >
         {open ? <X size={24} /> : <MessageCircle size={25} />}

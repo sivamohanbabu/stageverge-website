@@ -31,6 +31,17 @@ export interface ChatCitation {
   snippet: string;
 }
 
+export interface ChatRecommendationCard {
+  projectId: string;
+  reason: string;
+}
+
+export interface ChatDealCard {
+  orderRef: string;
+  projectId: string;
+  promoCode: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
@@ -39,6 +50,8 @@ export interface ChatMessage {
   citations?: ChatCitation[];
   metrics?: ChatEvalMetrics;
   suggestions?: string[];
+  recommendations?: ChatRecommendationCard[];
+  deal?: ChatDealCard;
   feedback?: "up" | "down";
   readStatus?: "sent" | "read";
 }

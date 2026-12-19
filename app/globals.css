@@ -3076,6 +3076,143 @@ pre {
   color: var(--blue-800);
 }
 
+/* Agentic In-Chat Project Pitch & Order-to-Delivery Cards */
+.agent-cards-list {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  max-width: 94%;
+}
+
+.agent-pitch-card {
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--white);
+  border: 1px solid var(--blue-200);
+  box-shadow: var(--shadow-sm);
+  display: grid;
+  gap: 8px;
+}
+
+.agent-pitch-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.agent-pitch-cat {
+  font-size: 0.68rem;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--blue-600);
+  background: var(--blue-50);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+}
+
+.agent-pitch-price {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--blue-900);
+}
+
+.agent-pitch-price del {
+  font-weight: 500;
+  color: var(--blue-400);
+  margin-right: 4px;
+}
+
+.agent-pitch-card h4 {
+  font-size: 0.9rem;
+  font-weight: 780;
+  color: var(--blue-900);
+  margin: 0;
+}
+
+.agent-pitch-card p {
+  font-size: 0.77rem;
+  color: var(--blue-muted);
+  margin: 0;
+}
+
+.agent-pitch-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.agent-deal-card {
+  width: 100%;
+  max-width: 94%;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--white);
+  border: 1.5px solid var(--blue-300);
+  box-shadow: var(--shadow-md);
+  display: grid;
+  gap: 10px;
+}
+
+.agent-deal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.agent-deal-ref {
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--blue-700);
+  letter-spacing: 0.04em;
+}
+
+.agent-deal-summary {
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: var(--blue-25);
+  border: 1px solid var(--blue-100);
+  display: grid;
+  gap: 4px;
+  font-size: 0.78rem;
+  color: var(--blue-muted);
+}
+
+.agent-deal-summary strong {
+  color: var(--blue-900);
+}
+
+.agent-deal-inputs {
+  display: grid;
+  gap: 6px;
+}
+
+.agent-deal-inputs input {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--blue-200);
+  background: var(--blue-25);
+  font-size: 0.79rem;
+  outline: none;
+}
+
+.agent-deal-inputs input:focus {
+  background: var(--white);
+  border-color: var(--blue-500);
+}
+
+.agent-deal-error {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  padding: 6px 9px;
+  border-radius: 8px;
+}
+
 /* Composer */
 .rag-composer {
   padding: 10px 12px;

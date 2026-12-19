@@ -37,7 +37,9 @@ flowchart LR
     WA["WhatsApp Direct (+91 94922 85292)"]
     GATE["Stage 2 Token Verification"]
     MOD --> ORDER --> WA --> GATE
+    CHAT -->|"Agentic Quote & Order Card"| ORDER
     GATE -->|"Unlocks Files & .zip"| MOD
+    GATE -->|"In-Chat .zip Delivery"| CHAT
   end
 
   subgraph OPT["4. Optional Server Upgrade"]
@@ -65,6 +67,7 @@ flowchart LR
 | **Direct WhatsApp Order Flow** | ✅ Done | Pre-filled `wa.me/919492285292` order message with Order Ref & `STAGE20` (20% off) |
 | **Stage 2 Token Verification** | ✅ Done | Unlocks files only after payment confirmation (hashes only, no plaintext tokens in repo) |
 | **Conversational Chat Assistant** | ✅ Done | WhatsApp-style icon-only UI, memory, preferences, quality metrics & guardrails |
+| **Agentic Order-to-Delivery Chat** | ✅ Done | In-chat project recommendations, `STAGE20` quote cards, WhatsApp order sync, unlock verification & `.zip` delivery |
 | **Confidentiality & Automated Testing** | ✅ Done | Blocks internal implementation probes; 33/33 automated test cases passing |
 | **Datasets & FAQ Sections** | ✅ Done | 6 curated open dataset sources and interactive accordion FAQ |
 
