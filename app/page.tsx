@@ -31,6 +31,7 @@ import {
 import { LibraryDrawer } from "@/components/LibraryDrawer";
 import { DatasetSection } from "@/components/DatasetSection";
 import { FaqSection } from "@/components/FaqSection";
+import { HybridRagChat } from "@/components/HybridRagChat";
 
 const ORDERS_STORAGE_KEY = "stageverge_whatsapp_orders_v1";
 
@@ -528,6 +529,14 @@ export default function HomePage() {
             ))}
           </AnimatePresence>
         </div>
+
+        <HybridRagChat
+          onOpenProject={(projectId) => {
+            const target = PROJECTS.find((p) => p.id === projectId);
+            if (target) openWorkspace(target, "overview");
+          }}
+          onNotify={notify}
+        />
       </div>
     </MotionConfig>
   );
