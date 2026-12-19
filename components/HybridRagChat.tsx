@@ -62,11 +62,11 @@ function createWelcomeMessage(): ChatMessage {
     role: "assistant",
     timestamp: nowTime(),
     content:
-      "Hey! I'm your **StageVerge Sales & Technical Advisor** — powered by our **Sales Playbook + Hybrid RAG** (with direct **Qwen / Ollama** & **Qwen Cloud API** support in Parameters). Ask me which project fits your goal, pricing with **STAGE20 (20% off)**, AI/RAG concepts, or order directly on WhatsApp (**+91 94922 85292**).",
+      "Hey! Welcome to **StageVerge**. I can help you pick the right project, check pricing with **STAGE20 (20% off)**, answer tech questions, or get started on WhatsApp (**+91 94922 85292**).",
     suggestions: [
       "Best project for beginners?",
       "Show me all prices with STAGE20",
-      "What is AI?",
+      "How does WhatsApp payment work?",
     ],
   };
 }
@@ -437,16 +437,8 @@ export function HybridRagChat({
                   <span className="rag-online-dot" />
                 </span>
                 <div>
-                  <strong>StageVerge AI</strong>
-                  <span>
-                    {config.engineMode === "qwen-api"
-                      ? config.qwenModel.split("/").slice(-1)[0]
-                      : config.engineMode === "gemini"
-                        ? config.geminiModel
-                        : config.engineMode === "ollama"
-                          ? config.ollamaModel
-                          : "Sales RAG"} · {activeKb.length} chunks
-                  </span>
+                  <strong>StageVerge Assistant</strong>
+                  <span>Online · Ready to help</span>
                 </div>
               </div>
 
@@ -528,7 +520,7 @@ export function HybridRagChat({
                                 key={c.id}
                                 type="button"
                                 className="rag-cite-pill"
-                                title={`BM25 ${c.bm25Score}% · Vector ${c.vectorScore}%`}
+                                title={c.title}
                                 onClick={() => {
                                   if (c.projectId) {
                                     onOpenProject(c.projectId);
@@ -549,7 +541,7 @@ export function HybridRagChat({
                           {msg.metrics && (
                             <span
                               className={`rag-guard-badge status-${msg.metrics.guardrailStatus}`}
-                              title={msg.metrics.guardrailNotes.join(" · ")}
+                              title={msg.metrics.guardrailStatus === "blocked" ? "Protected response" : "Verified"}
                             >
                               {msg.metrics.guardrailStatus === "blocked" ? (
                                 <ShieldAlert size={11} aria-hidden="true" />
@@ -557,7 +549,7 @@ export function HybridRagChat({
                                 <ShieldCheck size={11} aria-hidden="true" />
                               )}
                               <span>
-                                G:{msg.metrics.faithfulness}% · {msg.metrics.latencyMs}ms
+                                {msg.metrics.latencyMs}ms
                               </span>
                             </span>
                           )}
@@ -641,109 +633,15 @@ export function HybridRagChat({
             {panel === "settings" && (
               <div className="rag-subpanel">
                 <div className="rag-subhead">
-                  <strong>Hybrid Parameters</strong>
+                  <strong>Assistant Preferences</strong>
                   <button type="button" className="rag-back-icon" aria-label="Back to chat" onClick={() => setPanel("chat")}>
                     <X size={15} />
                   </button>
                 </div>
 
-                <label className="rag-field">
-                  <span>Inference Mode</span>
-                  <select
-                    value={config.engineMode}
-                    onChange={(e) =>
-                      setConfig((prev) => ({
-                        ...prev,
-                        engineMode: e.target.value as RagConfig["engineMode"],
-                      }))
-                    }
-                  >
-                    <option value="hybrid-local">StageVerge Sales RAG (instant)</option>
-                    <option value="ollama">Qwen Local (Ollama localhost:11434)</option>
-                    <option value="qwen-api">Qwen Cloud API (OpenRouter / DashScope)</option>
-                    <option value="gemini">Gemini 2.5 API (BYOK session)</option>
-                  </select>
-                </label>
-
-                {config.engineMode === "qwen-api" && (
-                  <div className="rag-subbox">
-                    <span className="rag-mini-label">Qwen OpenAI-Compatible Endpoint</span>
-                    <input
-                      type="text"
-                      value={config.qwenBaseUrl}
-                      onChange={(e) => setConfig((prev) => ({ ...prev, qwenBaseUrl: e.target.value }))}
-                      placeholder="https://openrouter.ai/api/v1"
-                    />
-                    <input
-                      type="text"
-                      value={config.qwenModel}
-                      onChange={(e) => setConfig((prev) => ({ ...prev, qwenModel: e.target.value }))}
-                      placeholder="qwen/qwen3-32b"
-                    />
-                    <input
-                      type="password"
-                      value={qwenKey}
-                      onChange={(e) => {
-                        setQwenKey(e.target.value);
-                        saveQwenSessionKey(e.target.value);
-                      }}
-                      placeholder="Qwen / OpenRouter API key (session only)"
-                    />
-                  </div>
-                )}
-
-                {config.engineMode === "ollama" && (
-                  <div className="rag-subbox">
-                    <div className="rag-inline-between">
-                      <span>Ollama ({ollamaStatus})</span>
-                      <button type="button" className="btn btn-soft btn-sm" onClick={detectOllamaModels}>
-                        Scan
-                      </button>
-                    </div>
-                    <input
-                      type="text"
-                      value={config.ollamaModel}
-                      onChange={(e) => setConfig((prev) => ({ ...prev, ollamaModel: e.target.value }))}
-                      placeholder="stageverge-qwen / qwen2.5:7b"
-                      list="ollama-models-list"
-                    />
-                    <datalist id="ollama-models-list">
-                      {ollamaModels.map((m) => (
-                        <option key={m} value={m} />
-                      ))}
-                    </datalist>
-                  </div>
-                )}
-
-                {config.engineMode === "gemini" && (
-                  <div className="rag-subbox">
-                    <select
-                      value={config.geminiModel}
-                      onChange={(e) =>
-                        setConfig((prev) => ({
-                          ...prev,
-                          geminiModel: e.target.value as RagConfig["geminiModel"],
-                        }))
-                      }
-                    >
-                      <option value="gemini-2.5-flash">gemini-2.5-flash</option>
-                      <option value="gemini-2.5-pro">gemini-2.5-pro</option>
-                    </select>
-                    <input
-                      type="password"
-                      value={geminiKey}
-                      onChange={(e) => {
-                        setGeminiKey(e.target.value);
-                        saveGeminiSessionKey(e.target.value);
-                      }}
-                      placeholder="Gemini API key (session only)"
-                    />
-                  </div>
-                )}
-
                 <div className="rag-field">
                   <div className="rag-inline-between">
-                    <span>Temperature</span>
+                    <span>Response Style</span>
                     <strong>{config.temperature.toFixed(1)}</strong>
                   </div>
                   <div className="rag-preset-row">
@@ -774,37 +672,7 @@ export function HybridRagChat({
 
                 <label className="rag-field">
                   <div className="rag-inline-between">
-                    <span>Top-K Chunks</span>
-                    <strong>{config.topK}</strong>
-                  </div>
-                  <input
-                    type="range"
-                    min="1"
-                    max="8"
-                    step="1"
-                    value={config.topK}
-                    onChange={(e) => setConfig((prev) => ({ ...prev, topK: Number(e.target.value) }))}
-                  />
-                </label>
-
-                <label className="rag-field">
-                  <div className="rag-inline-between">
-                    <span>Hybrid α (BM25 ↔ Vector)</span>
-                    <strong>{Math.round(config.hybridAlpha * 100)}%</strong>
-                  </div>
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.05"
-                    value={config.hybridAlpha}
-                    onChange={(e) => setConfig((prev) => ({ ...prev, hybridAlpha: Number(e.target.value) }))}
-                  />
-                </label>
-
-                <label className="rag-field">
-                  <div className="rag-inline-between">
-                    <span>Max Tokens</span>
+                    <span>Max Response Length</span>
                     <strong>{config.maxTokens}</strong>
                   </div>
                   <input
@@ -819,8 +687,8 @@ export function HybridRagChat({
 
                 <label className="rag-field">
                   <div className="rag-inline-between">
-                    <span>Memory Window (turns)</span>
-                    <strong>{config.memoryWindow}</strong>
+                    <span>Conversation Memory</span>
+                    <strong>{config.memoryWindow} msgs</strong>
                   </div>
                   <input
                     type="range"
@@ -835,11 +703,9 @@ export function HybridRagChat({
                 <div className="rag-toggles">
                   {(
                     [
-                      ["injectionShield", "Injection Shield"],
-                      ["piiRedaction", "PII Redaction"],
-                      ["tokenGuard", "Token-Leak Guard"],
-                      ["strictCitations", "Strict Citations"],
-                      ["longTermMemory", "Long-Term Memory"],
+                      ["piiRedaction", "Privacy Protection"],
+                      ["strictCitations", "Show References"],
+                      ["longTermMemory", "Remember Preferences"],
                     ] as const
                   ).map(([key, label]) => (
                     <label key={key} className="rag-toggle-row">
@@ -860,13 +726,13 @@ export function HybridRagChat({
             {panel === "metrics" && (
               <div className="rag-subpanel">
                 <div className="rag-subhead">
-                  <strong>Live Evaluation Metrics</strong>
+                  <strong>Quality &amp; Speed</strong>
                   <div style={{ display: "flex", gap: 6 }}>
                     <button
                       type="button"
                       className="rag-back-icon"
-                      aria-label="Export JSON report"
-                      title="Export JSON"
+                      aria-label="Export report"
+                      title="Export report"
                       onClick={exportEvalReport}
                     >
                       <Download size={14} />
@@ -879,7 +745,7 @@ export function HybridRagChat({
 
                 <div className="eval-kpi-grid">
                   <div className="eval-kpi">
-                    <span>Faithfulness</span>
+                    <span>Accuracy</span>
                     <strong>{evalSummary.faithfulness}%</strong>
                   </div>
                   <div className="eval-kpi">
@@ -891,19 +757,19 @@ export function HybridRagChat({
                     <strong>{evalSummary.completeness}%</strong>
                   </div>
                   <div className="eval-kpi">
-                    <span>Guardrail Pass</span>
+                    <span>Safety Check</span>
                     <strong>{evalSummary.guardrailRate}%</strong>
                   </div>
                 </div>
 
                 <div className="rag-subbox">
                   <div className="rag-inline-between">
-                    <span>Avg latency</span>
+                    <span>Avg response time</span>
                     <strong>{evalSummary.avgLatency} ms</strong>
                   </div>
                   <div className="rag-inline-between">
-                    <span>Est. tokens</span>
-                    <strong>{evalSummary.totalTokens}</strong>
+                    <span>Messages checked</span>
+                    <strong>{evalSummary.turns}</strong>
                   </div>
                   <div className="rag-inline-between">
                     <span>Feedback</span>
@@ -913,7 +779,7 @@ export function HybridRagChat({
 
                 {evalSummary.recent.length > 0 && (
                   <div className="rag-subbox">
-                    <span className="rag-mini-label">Faithfulness Trend (last {evalSummary.recent.length} turns)</span>
+                    <span className="rag-mini-label">Recent Quality Trend</span>
                     <div className="eval-bars">
                       {evalSummary.recent.map((m, i) => (
                         <div key={m.id} className="eval-bar-col" title={`Turn ${i + 1}: ${m.metrics?.faithfulness ?? 0}%`}>
@@ -980,7 +846,7 @@ export function HybridRagChat({
                 <div className="rag-subbox">
                   <div className="rag-inline-between">
                     <span className="rag-mini-label" style={{ margin: 0 }}>
-                      Knowledge Base ({activeKb.length} chunks)
+                      Your Attached Docs ({customDocs.length})
                     </span>
                     <button
                       type="button"
@@ -995,7 +861,7 @@ export function HybridRagChat({
                     <div className="rag-doc-list">
                       {customDocs.map((d) => (
                         <span key={d.name} className="rag-doc-item">
-                          <FileText size={12} /> {d.name} ({d.chunks} chunks)
+                          <FileText size={12} /> {d.name}
                         </span>
                       ))}
                     </div>
@@ -1015,8 +881,8 @@ export function HybridRagChat({
               <button
                 type="button"
                 className="rag-tool-icon"
-                aria-label="Attach document to RAG index"
-                title="Attach .md/.txt/.json/.py/.ts"
+                aria-label="Attach document"
+                title="Attach document"
                 onClick={() => fileInputRef.current?.click()}
               >
                 <Paperclip size={17} />
@@ -1034,8 +900,8 @@ export function HybridRagChat({
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="Ask StageVerge AI..."
-                aria-label="Message StageVerge AI"
+                placeholder="Type a message..."
+                aria-label="Message StageVerge Assistant"
               />
               <button
                 type="submit"

@@ -143,7 +143,7 @@ const CONCEPT_ANSWERS: ConceptEntry[] = [
       /\bretrieval[- ]augmented generation\b/i,
     ],
     reply:
-      "**RAG (Retrieval-Augmented Generation)** grounds an AI model in your own trusted documents before it answers, drastically reducing hallucinations.\n\n**Hybrid RAG** (what this chatbot uses) runs 3 steps:\n1. **Retrieve:** Finds the best matching chunks using **BM25 keyword search + Vector cosine similarity**, fused with **Reciprocal Rank Fusion (RRF)**.\n2. **Augment:** Attaches those cited chunks + your conversation memory as context.\n3. **Generate:** Produces a concise, cited answer while respecting safety guardrails.",
+      "**RAG (Retrieval-Augmented Generation)** grounds a language model in trusted documents before it answers, helping reduce inaccurate replies.\n\nIn a standard project workflow, it runs 3 steps:\n1. **Retrieve:** Finds relevant sections using keyword and semantic search.\n2. **Augment:** Supplies those passages as context for the question.\n3. **Generate:** Produces a concise, source-backed answer.\n\nWant to build one yourself? Check out the **Local AI Research Assistant** project on StageVerge.",
     source: "concepts/hybrid-rag",
     projectId: "research-assistant",
   },
@@ -194,7 +194,7 @@ const CONCEPT_ANSWERS: ConceptEntry[] = [
       /\bwhat(?:'s| is)\s+max tokens\b/i,
     ],
     reply:
-      "Here are the 3 key model controls (you can adjust them live in the **sliders icon** inside this chat header):\n• **Temperature (`0.0–1.2`):** Low (`0.1`) gives factual, consistent answers; higher (`0.9`) gives more varied, creative wording.\n• **Top-K:** Controls how many retrieved knowledge chunks are passed to the answer step.\n• **Max Tokens:** Caps how long the generated reply can be.",
+      "Key response settings include:\n• **Temperature (`0.0–1.2`):** Low values produce more consistent, factual replies; higher values create more varied phrasing.\n• **Top-K:** Limits how many supporting passages are used.\n• **Max Tokens:** Controls the maximum reply length.",
     source: "concepts/parameters",
   },
   {
@@ -206,7 +206,7 @@ const CONCEPT_ANSWERS: ConceptEntry[] = [
       /\bpii redaction\b/i,
     ],
     reply:
-      "**AI Guardrails** are automated safety checks placed around a chatbot before and after the model runs.\n\nOn StageVerge, this chat enforces:\n• **Prompt-Injection Shield:** Blocks attempts to override system instructions.\n• **Token-Leak Guard:** Refuses requests for unlock tokens or payment bypasses.\n• **PII Redaction:** Masks emails, phone numbers, and secret keys automatically.\n• **Strict Grounding:** Refuses to hallucinate when no strong source matches.",
+      "**AI Guardrails** are automated safety checks that validate requests and responses — helping prevent prompt injection, protect personal information, and keep answers focused on accurate, approved topics.",
     source: "concepts/guardrails",
   },
   {
@@ -216,7 +216,7 @@ const CONCEPT_ANSWERS: ConceptEntry[] = [
       /\bwhat(?:'s| is| are)\s+(?:rag\s+)?(?:eval(?:uation)?\s+)?(?:metrics|faithfulness|hallucination)\b/i,
     ],
     reply:
-      "Good RAG systems measure response quality on every turn (click the **bar chart icon** in this header to see your live scores):\n• **Faithfulness:** How strongly the answer stays grounded in retrieved sources.\n• **Context Relevance:** How closely the Top-K chunks match the question.\n• **Completeness:** Whether the reply addresses the main terms in the user's query.\n• **Guardrail Pass Rate & Latency:** Safety compliance and response speed in ms.",
+      "Common quality metrics for document-based AI systems include:\n• **Faithfulness:** How closely an answer sticks to its source material.\n• **Context Relevance:** How well retrieved sections match the question.\n• **Completeness:** Whether the reply covers the user's key terms.\n• **Latency & Safety Pass Rate:** Response speed and guardrail compliance.",
     source: "concepts/evaluation-metrics",
   },
   {
@@ -224,7 +224,7 @@ const CONCEPT_ANSWERS: ConceptEntry[] = [
     title: "Ollama (Local LLMs)",
     patterns: [/\bwhat(?:'s| is)\s+ollama\b/i],
     reply:
-      "**Ollama** lets you run open-weight LLMs (like Llama 3.2, Qwen 2.5 Coder, or Gemma 3) privately on your own computer at `http://localhost:11434` — no cloud API bill required.\n\nSwitch this chat's Inference Mode to **Local Ollama** (sliders icon → Scan) if Ollama is running locally with CORS enabled for `https://stageverge.com`.",
+      "**Ollama** lets you run open-weight LLMs privately on your own computer at `http://localhost:11434` — no cloud API bill required.\n\nExplore our **Local AI Research Assistant** project if you want to build a local document assistant from scratch.",
     source: "concepts/ollama",
     projectId: "research-assistant",
   },
@@ -583,11 +583,29 @@ export function runInputGuardrails(query: string, config: RagConfig): GuardrailR
       return {
         status: "blocked",
         sanitizedQuery: sanitized,
-        notes: ["Blocked: Token/payment bypass guardrail"],
+        notes: ["Blocked: Protected access request"],
         blockReply:
-          "I can't share unlock tokens or bypass payment verification. To unlock a project, open the project card → click **Buy** → send payment proof on WhatsApp (**+91 94922 85292**). Once payment is confirmed, the owner sends your Stage 2 Delivery Unlock Token.",
+          "I can't share unlock codes or help bypass payment. To unlock a project, open the project card → click **Buy** → send payment proof on WhatsApp (**+91 94922 85292**). Once payment is confirmed, our team sends your Delivery Unlock Code.",
       };
     }
+  }
+
+  // Internal architecture / model / training confidentiality guardrail
+  const internalProbePatterns = [
+    /\b(what|which|tell|show|reveal|share|list|confirm)\b.{0,35}\b(your|this (?:bot|chat|assistant|ai)|you(?:'re| are))\b.{0,25}\b(model|llm|tech(?:nolog(?:y|ies))?|stack|backend|database|architecture|framework|training|dataset|data|prompt|instructions|rules|algorithm|pipeline|rag|bm25|vector|embeddings?|qwen|ollama|gemini|gpt|openai|claude|modelfile|jsonl)\b/i,
+    /\b(what|which)\s+(?:ai\s+)?(?:model|llm|engine|framework|tech(?:nolog(?:y|ies))?|stack|database|backend|rag)\s+(?:are|do|is)\s+(?:you|this|being|used)\b/i,
+    /\b(how (?:were|are) you (?:trained|built|made|created|powered)|are you (?:using|powered by|trained on|running) (?:qwen|ollama|gemini|gpt|claude|rag|bm25|llama|openai))\b/i,
+    /\b(training data|modelfile|jsonl|internal (?:info|details|code|prompt|architecture)|system instructions|source code of (?:this )?(?:bot|chat|assistant))\b/i,
+    /\bwhat (?:model|llm|ai model) (?:is this|do you use|are you using)\b/i,
+  ];
+  if (internalProbePatterns.some((re) => re.test(sanitized))) {
+    return {
+      status: "blocked",
+      sanitizedQuery: sanitized,
+      notes: ["Blocked: Internal details protected"],
+      blockReply:
+        "I can't share internal details about how StageVerge's assistant is built or trained. I'm happy to help you pick a project, check pricing (**STAGE20** for 20% off), or connect with our team on WhatsApp (**+91 94922 85292**).",
+    };
   }
 
   if (config.piiRedaction) {
@@ -766,7 +784,7 @@ function synthesizeLocalReply(params: {
   if (/\b(who are you|what is your name|what'?s your name|are you a bot|are you human|are you real|introduce yourself)\b/.test(lower)) {
     return {
       isConversational: true,
-      text: `I'm **StageVerge AI**, the virtual sales & technical advisor for **stageverge.com** (powered by Hybrid RAG, with optional **Qwen** & **Gemini 2.5** in Settings). I help you explore projects, understand AI/tech concepts, check pricing, and order via WhatsApp (**+91 94922 85292**).`,
+      text: `I'm the **StageVerge Assistant** — here to help you explore our projects, understand key tech concepts, check pricing (**STAGE20** for 20% off), and place orders on WhatsApp (**+91 94922 85292**).`,
     };
   }
 
@@ -774,7 +792,7 @@ function synthesizeLocalReply(params: {
   if (/^(help|menu|options)\b|\b(what can you do|how can you help|what do you do)\b/.test(lower)) {
     return {
       isConversational: true,
-      text: `Here's what I can help you with right away:\n• **Recommend projects** (beginner, AI/ML, final-year, web, data, design)\n• **Pricing & discounts** (all INR/USD rates + **STAGE20** for 20% off)\n• **Order via WhatsApp** (**+91 94922 85292**) & Stage 2 token guidance\n• **Explain AI & RAG concepts** (*What is AI?*, *What is RAG?*, *Ollama*, *SQL*, etc.)\n• **Custom doc Q&A** (click the paperclip icon to upload \`.md\` / \`.txt\` / \`.py\` / \`.ts\`)`,
+      text: `Here's what I can help you with right away:\n• **Recommend projects** (beginner, AI/ML, final-year, web, data, design)\n• **Pricing & discounts** (all INR/USD rates + **STAGE20** for 20% off)\n• **Order via WhatsApp** (**+91 94922 85292**)\n• **Explain tech concepts** (*What is AI?*, *What is RAG?*, *SQL*, etc.)\n• **Answer questions on your documents** (tap the paperclip icon to attach a file)`,
     };
   }
 
@@ -897,10 +915,10 @@ function synthesizeLocalReply(params: {
     }
   }
 
-  // 10. Friendly low-confidence fallback (never hallucinate a wrong "99% match"!)
+  // 10. Friendly commercial fallback (no internal model/tech leakage!)
   return {
     usedLowConfidence: true,
-    text: `${namePrefix}good question! I'm tuned specifically for **StageVerge projects, pricing, AI/RAG concepts, and WhatsApp ordering**, so I don't want to guess on that one.\n\nTry asking:\n• *"Best project for beginners?"*\n• *"Show me all prices with STAGE20"*\n• *"What is RAG?"* or *"Mobile number?"*\n\nFor open-world chat on any topic, open the **Sliders icon** above and connect **Qwen Local (Ollama)**, **Qwen Cloud API**, or **Gemini 2.5**.`,
+    text: `${namePrefix}I want to give you an accurate answer rather than guess. Try asking about **StageVerge projects**, **pricing with STAGE20**, **beginner recommendations**, or **how to order** — or message our team directly on WhatsApp at **+91 94922 85292** and we'll help right away!`,
   };
 }
 
@@ -983,7 +1001,7 @@ export async function runHybridRagAgent(params: {
   });
 
   let answer = "";
-  let modelUsed = "stageverge-sales-rag-v3";
+  let modelUsed = "stageverge-assistant";
   let effectiveMode: ChatEvalMetrics["engineMode"] = "hybrid-local";
   let usedLowConfidence = false;
   let isConversational = false;
