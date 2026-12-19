@@ -19,8 +19,8 @@ export interface OrderRecord {
  * Never hardcode private secrets here.
  */
 export const WHATSAPP_CONFIG = {
-  // Digits only with country code, e.g. "919876543210"
-  number: (process.env.NEXT_PUBLIC_WHATSAPP_NUMBER ?? "").replace(/\D/g, ""),
+  // Digits only with country code, e.g. "919492285292"
+  number: (process.env.NEXT_PUBLIC_WHATSAPP_NUMBER ?? "919492285292").replace(/\D/g, ""),
   // Example: "stageverge@upi"
   upiId: (process.env.NEXT_PUBLIC_UPI_ID ?? "").trim(),
   payeeName: (process.env.NEXT_PUBLIC_PAYMENT_PAYEE_NAME ?? "StageVerge").trim(),

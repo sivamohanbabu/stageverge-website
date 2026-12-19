@@ -585,9 +585,9 @@ export function ProjectWorkspaceModal({
                     <div className="checkout-notice" style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
                       <ShieldCheck size={18} color="#2563eb" style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
                       <div>
-                        <strong>Step 1 — Send payment via WhatsApp:</strong> Code is delivered{" "}
-                        <strong>only after payment is received and verified</strong> by{" "}
-                        {WHATSAPP_CONFIG.payeeName}.
+                        <strong>Step 1 — Send payment via WhatsApp (+{WHATSAPP_CONFIG.number}):</strong>{" "}
+                        Code is delivered <strong>only after payment is received and verified</strong>{" "}
+                        by {WHATSAPP_CONFIG.payeeName}.
                       </div>
                     </div>
 
