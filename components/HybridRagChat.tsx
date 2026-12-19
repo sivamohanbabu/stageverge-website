@@ -36,11 +36,13 @@ import {
 import {
   extractMemoryFromMessage,
   loadGeminiSessionKey,
+  loadQwenSessionKey,
   loadRagConfig,
   loadSavedMessages,
   loadUserMemory,
   saveGeminiSessionKey,
   saveMessages,
+  saveQwenSessionKey,
   saveRagConfig,
   saveUserMemory,
   type ChatMessage,
@@ -60,23 +62,26 @@ function createWelcomeMessage(): ChatMessage {
     role: "assistant",
     timestamp: nowTime(),
     content:
-      "Hi! I'm **StageVerge AI** — a hybrid RAG assistant running BM25 + vector ranking right in your browser (with optional Ollama & Gemini 2.5 BYOK). Ask about projects, architectures, datasets, or WhatsApp ordering — or attach your own `.md`/`.txt` file.",
+      "Hey! I'm your **StageVerge Sales & Technical Advisor** — powered by our **Sales Playbook + Hybrid RAG** (with direct **Qwen / Ollama** & **Qwen Cloud API** support in Parameters). Ask me which project fits your goal, pricing with **STAGE20 (20% off)**, AI/RAG concepts, or order directly on WhatsApp (**+91 94922 85292**).",
     suggestions: [
+      "Best project for beginners?",
+      "Show me all prices with STAGE20",
       "What is AI?",
-      "Which project uses RAG and Ollama?",
-      "How does WhatsApp payment work?",
     ],
   };
 }
 
 function formatRichText(content: string) {
   return content.split("\n").map((line, idx) => {
-    const parts = line.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g);
+    const parts = line.split(/(\*\*[^*]+\*\*|~~[^~]+~~|`[^`]+`|\*[^*]+\*)/g);
     return (
       <p key={idx} className={line.trim() === "" ? "rag-spacer" : "rag-line"}>
         {parts.map((part, pIdx) => {
           if (part.startsWith("**") && part.endsWith("**")) {
             return <strong key={pIdx}>{part.slice(2, -2)}</strong>;
+          }
+          if (part.startsWith("~~") && part.endsWith("~~")) {
+            return <del key={pIdx} style={{ opacity: 0.6 }}>{part.slice(2, -2)}</del>;
           }
           if (part.startsWith("`") && part.endsWith("`")) {
             return (
@@ -112,6 +117,7 @@ export function HybridRagChat({
   });
   const [config, setConfig] = useState<RagConfig>(loadRagConfig);
   const [geminiKey, setGeminiKey] = useState("");
+  const [qwenKey, setQwenKey] = useState("");
   const [ollamaModels, setOllamaModels] = useState<string[]>([]);
   const [ollamaStatus, setOllamaStatus] = useState<"idle" | "online" | "offline">("idle");
 
@@ -135,6 +141,7 @@ export function HybridRagChat({
     setMemory(loadUserMemory());
     setConfig(loadRagConfig());
     setGeminiKey(loadGeminiSessionKey());
+    setQwenKey(loadQwenSessionKey());
   }, []);
 
   useEffect(() => {
@@ -160,7 +167,11 @@ export function HybridRagChat({
       setOllamaModels(names);
       setOllamaStatus("online");
       if (names.length > 0 && !names.includes(config.ollamaModel)) {
-        setConfig((prev) => ({ ...prev, ollamaModel: names[0] }));
+        const preferred =
+          names.find((n) => n.toLowerCase().includes("stageverge-qwen")) ??
+          names.find((n) => n.toLowerCase().includes("qwen")) ??
+          names[0];
+        setConfig((prev) => ({ ...prev, ollamaModel: preferred }));
       }
       onNotify(`Ollama connected (${names.length} model${names.length === 1 ? "" : "s"})`);
     } catch {
@@ -204,6 +215,7 @@ export function HybridRagChat({
       memory: activeMemory,
       config,
       geminiApiKey: geminiKey,
+      qwenApiKey: qwenKey,
     });
 
     const assistantMsg: ChatMessage = {
@@ -427,11 +439,13 @@ export function HybridRagChat({
                 <div>
                   <strong>StageVerge AI</strong>
                   <span>
-                    {config.engineMode === "gemini"
-                      ? config.geminiModel
-                      : config.engineMode === "ollama"
-                        ? config.ollamaModel
-                        : "Hybrid RRF"} · {activeKb.length} chunks
+                    {config.engineMode === "qwen-api"
+                      ? config.qwenModel.split("/").slice(-1)[0]
+                      : config.engineMode === "gemini"
+                        ? config.geminiModel
+                        : config.engineMode === "ollama"
+                          ? config.ollamaModel
+                          : "Sales RAG"} · {activeKb.length} chunks
                   </span>
                 </div>
               </div>
@@ -644,11 +658,39 @@ export function HybridRagChat({
                       }))
                     }
                   >
-                    <option value="hybrid-local">Hybrid Browser RAG (instant)</option>
-                    <option value="ollama">Local Ollama (localhost:11434)</option>
+                    <option value="hybrid-local">StageVerge Sales RAG (instant)</option>
+                    <option value="ollama">Qwen Local (Ollama localhost:11434)</option>
+                    <option value="qwen-api">Qwen Cloud API (OpenRouter / DashScope)</option>
                     <option value="gemini">Gemini 2.5 API (BYOK session)</option>
                   </select>
                 </label>
+
+                {config.engineMode === "qwen-api" && (
+                  <div className="rag-subbox">
+                    <span className="rag-mini-label">Qwen OpenAI-Compatible Endpoint</span>
+                    <input
+                      type="text"
+                      value={config.qwenBaseUrl}
+                      onChange={(e) => setConfig((prev) => ({ ...prev, qwenBaseUrl: e.target.value }))}
+                      placeholder="https://openrouter.ai/api/v1"
+                    />
+                    <input
+                      type="text"
+                      value={config.qwenModel}
+                      onChange={(e) => setConfig((prev) => ({ ...prev, qwenModel: e.target.value }))}
+                      placeholder="qwen/qwen3-32b"
+                    />
+                    <input
+                      type="password"
+                      value={qwenKey}
+                      onChange={(e) => {
+                        setQwenKey(e.target.value);
+                        saveQwenSessionKey(e.target.value);
+                      }}
+                      placeholder="Qwen / OpenRouter API key (session only)"
+                    />
+                  </div>
+                )}
 
                 {config.engineMode === "ollama" && (
                   <div className="rag-subbox">
@@ -662,7 +704,7 @@ export function HybridRagChat({
                       type="text"
                       value={config.ollamaModel}
                       onChange={(e) => setConfig((prev) => ({ ...prev, ollamaModel: e.target.value }))}
-                      placeholder="llama3.2 / qwen2.5-coder / gemma3"
+                      placeholder="stageverge-qwen / qwen2.5:7b"
                       list="ollama-models-list"
                     />
                     <datalist id="ollama-models-list">

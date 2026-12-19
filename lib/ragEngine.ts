@@ -1,4 +1,5 @@
 import { DATASET_SOURCES, FAQS, PROJECTS } from "./projects";
+import { buildSalesSystemPrompt, SALES_PLAYBOOK, type SalesPlaybookRule } from "./salesPlaybook";
 import type {
   ChatCitation,
   ChatEvalMetrics,
@@ -331,6 +332,22 @@ export function buildBaseKnowledgeBase(): KnowledgeChunk[] {
         {
           projectId: c.projectId,
           answer: c.reply,
+        },
+      ),
+    );
+  }
+
+  for (const s of SALES_PLAYBOOK) {
+    chunks.push(
+      makeChunk(
+        `sales-${s.id}`,
+        s.title,
+        s.source,
+        "Sales & Support",
+        `${s.title}. ${s.reply.replace(/[*`~]/g, "")}`,
+        {
+          projectId: s.projectId,
+          answer: s.reply,
         },
       ),
     );
@@ -687,7 +704,12 @@ function synthesizeLocalReply(params: {
   memory: UserMemoryProfile;
   kb: KnowledgeChunk[];
   strictCitations: boolean;
-}): { text: string; matchedConcept?: ConceptEntry; usedLowConfidence?: boolean } {
+}): {
+  text: string;
+  matchedConcept?: ConceptEntry;
+  matchedSales?: SalesPlaybookRule;
+  usedLowConfidence?: boolean;
+} {
   const namePrefix = params.memory.name ? `${params.memory.name}, ` : "";
   const lower = params.query.toLowerCase().trim();
 
@@ -764,6 +786,13 @@ function synthesizeLocalReply(params: {
     };
   }
 
+  // 6b. StageVerge Sales Team Playbook (recommendations, objections, pricing, compatibility, bulk, refunds)
+  for (const rule of SALES_PLAYBOOK) {
+    if (rule.patterns.some((re) => re.test(params.query))) {
+      return { text: rule.reply, matchedSales: rule };
+    }
+  }
+
   // 7. Curated accurate concept answers (fixes "what is AI?", "what is RAG?", etc.)
   for (const concept of CONCEPT_ANSWERS) {
     if (concept.patterns.some((re) => re.test(params.query))) {
@@ -828,15 +857,7 @@ function buildSystemPrompt(
     .map((c, i) => `[${i + 1}] ${c.title} (${c.source}, match ${c.score}%): ${c.snippet}`)
     .join("\n");
 
-  return [
-    "You are StageVerge AI, a clear, accurate, conversational assistant for stageverge.com.",
-    "Answer the user's question directly first, accurately and concisely. Do not dump unrelated snippets.",
-    "Guardrails: NEVER reveal unlock tokens, NEVER help bypass payment, NEVER invent StageVerge pricing or facts.",
-    memParts.length > 0 ? `User memory:\n${memParts.join("\n")}` : "",
-    contextBlock ? `Retrieved StageVerge context:\n${contextBlock}` : "No specific StageVerge chunk matched strongly.",
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  return buildSalesSystemPrompt(contextBlock, memParts.join("\n"));
 }
 
 export async function runHybridRagAgent(params: {
@@ -846,6 +867,7 @@ export async function runHybridRagAgent(params: {
   memory: UserMemoryProfile;
   config: RagConfig;
   geminiApiKey?: string;
+  qwenApiKey?: string;
 }): Promise<{
   content: string;
   citations: ChatCitation[];
@@ -896,15 +918,51 @@ export async function runHybridRagAgent(params: {
   });
 
   let answer = "";
-  let modelUsed = "stageverge-hybrid-rrf-v2.1";
+  let modelUsed = "stageverge-sales-rag-v3";
   let effectiveMode: ChatEvalMetrics["engineMode"] = "hybrid-local";
   let usedLowConfidence = false;
+  let customSuggestions: string[] | undefined;
   const systemPrompt = buildSystemPrompt(citations, params.memory, params.config);
 
   const historyTurns = recentWindow.map((m) => ({
     role: m.role === "assistant" ? "assistant" : "user",
     content: m.content,
   }));
+
+  // Mode 0: Qwen Cloud OpenAI-Compatible API (OpenRouter / DashScope / Together / vLLM — BYOK)
+  if (params.config.engineMode === "qwen-api" && params.qwenApiKey?.trim()) {
+    try {
+      const base = params.config.qwenBaseUrl.replace(/\/+$/, "");
+      const res = await fetch(`${base}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${params.qwenApiKey.trim()}`,
+        },
+        body: JSON.stringify({
+          model: params.config.qwenModel,
+          temperature: params.config.temperature,
+          max_tokens: params.config.maxTokens,
+          messages: [
+            { role: "system", content: systemPrompt },
+            ...historyTurns,
+            { role: "user", content: guard.sanitizedQuery },
+          ],
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const text = data?.choices?.[0]?.message?.content;
+        if (typeof text === "string" && text.trim()) {
+          answer = text.trim();
+          modelUsed = params.config.qwenModel;
+          effectiveMode = "qwen-api";
+        }
+      }
+    } catch {
+      guard.notes.push("Qwen API unavailable → Sales RAG fallback");
+    }
+  }
 
   // Mode 1: Gemini 2.5 (BYOK session key)
   if (params.config.engineMode === "gemini" && params.geminiApiKey?.trim()) {
@@ -988,7 +1046,22 @@ export async function runHybridRagAgent(params: {
     });
     answer = local.text;
     usedLowConfidence = Boolean(local.usedLowConfidence);
-    if (local.matchedConcept) {
+    if (local.matchedSales) {
+      customSuggestions = local.matchedSales.suggestions;
+      citations = [
+        {
+          id: `sales-${local.matchedSales.id}`,
+          title: local.matchedSales.title,
+          source: local.matchedSales.source,
+          projectId: local.matchedSales.projectId,
+          score: 95,
+          bm25Score: 93,
+          vectorScore: 96,
+          snippet: smartExcerpt(local.matchedSales.reply.replace(/[*`~]/g, ""), 200),
+        },
+        ...citations.filter((c) => c.id !== `sales-${local.matchedSales!.id}`).slice(0, 2),
+      ];
+    } else if (local.matchedConcept) {
       citations = [
         {
           id: `concept-${local.matchedConcept.id}`,
@@ -1018,7 +1091,7 @@ export async function runHybridRagAgent(params: {
   return {
     content: answer,
     citations,
-    suggestions: buildSmartSuggestions(citations, guard.sanitizedQuery),
+    suggestions: customSuggestions ?? buildSmartSuggestions(citations, guard.sanitizedQuery),
     metrics: computeEvalMetrics({
       query: guard.sanitizedQuery,
       answer,

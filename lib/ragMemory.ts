@@ -16,7 +16,7 @@ export interface ChatEvalMetrics {
   latencyMs: number;
   estTokens: number;
   modelUsed: string;
-  engineMode: "hybrid-local" | "ollama" | "gemini";
+  engineMode: "hybrid-local" | "ollama" | "qwen-api" | "gemini";
   retrievedCount: number;
 }
 
@@ -44,7 +44,7 @@ export interface ChatMessage {
 }
 
 export interface RagConfig {
-  engineMode: "hybrid-local" | "ollama" | "gemini";
+  engineMode: "hybrid-local" | "ollama" | "qwen-api" | "gemini";
   temperature: number; // 0.0 - 1.2
   topK: number; // 1 - 8
   hybridAlpha: number; // 0 (BM25 only) .. 1 (Vector cosine only)
@@ -58,16 +58,18 @@ export interface RagConfig {
   tokenGuard: boolean;
   ollamaUrl: string;
   ollamaModel: string;
+  qwenBaseUrl: string;
+  qwenModel: string;
   geminiModel: "gemini-2.5-flash" | "gemini-2.5-pro";
 }
 
 export const DEFAULT_RAG_CONFIG: RagConfig = {
   engineMode: "hybrid-local",
-  temperature: 0.4,
+  temperature: 0.35,
   topK: 4,
   hybridAlpha: 0.55,
   maxTokens: 640,
-  minRelevance: 0.08,
+  minRelevance: 0.18,
   memoryWindow: 6,
   longTermMemory: true,
   strictCitations: true,
@@ -75,7 +77,9 @@ export const DEFAULT_RAG_CONFIG: RagConfig = {
   piiRedaction: true,
   tokenGuard: true,
   ollamaUrl: "http://localhost:11434",
-  ollamaModel: "llama3.2",
+  ollamaModel: "qwen2.5:7b",
+  qwenBaseUrl: "https://openrouter.ai/api/v1",
+  qwenModel: "qwen/qwen3-32b",
   geminiModel: "gemini-2.5-flash",
 };
 
@@ -83,6 +87,7 @@ const STORAGE_MESSAGES_KEY = "stageverge_rag_messages_v1";
 const STORAGE_MEMORY_KEY = "stageverge_rag_memory_v1";
 const STORAGE_CONFIG_KEY = "stageverge_rag_config_v1";
 const SESSION_GEMINI_KEY = "stageverge_gemini_byok_session";
+const SESSION_QWEN_KEY = "stageverge_qwen_byok_session";
 
 export function loadSavedMessages(): ChatMessage[] {
   if (typeof window === "undefined") return [];
@@ -167,6 +172,28 @@ export function saveGeminiSessionKey(key: string) {
       window.sessionStorage.setItem(SESSION_GEMINI_KEY, key.trim());
     } else {
       window.sessionStorage.removeItem(SESSION_GEMINI_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function loadQwenSessionKey(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return window.sessionStorage.getItem(SESSION_QWEN_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function saveQwenSessionKey(key: string) {
+  if (typeof window === "undefined") return;
+  try {
+    if (key.trim()) {
+      window.sessionStorage.setItem(SESSION_QWEN_KEY, key.trim());
+    } else {
+      window.sessionStorage.removeItem(SESSION_QWEN_KEY);
     }
   } catch {
     // ignore
