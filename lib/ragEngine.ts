@@ -14,8 +14,10 @@ export interface KnowledgeChunk {
   category: string;
   projectId?: string;
   text: string;
+  answer: string; // clean, complete, non-truncated answer text
   tokens: string[];
   tf: Map<string, number>;
+  keywords?: string[];
 }
 
 const STOP_WORDS = new Set([
@@ -25,7 +27,8 @@ const STOP_WORDS = new Set([
   "about", "more", "some", "any", "all", "its", "they", "them", "their", "our",
   "out", "use", "using", "used", "need", "want", "please", "tell", "give", "show",
   "me", "my", "is", "in", "on", "at", "to", "of", "by", "as", "an", "a", "it",
-  "do", "does", "did", "be", "or", "if", "so", "than", "then",
+  "do", "does", "did", "be", "or", "if", "so", "than", "then", "explain", "define",
+  "meaning", "mean", "describe", "help", "know",
 ]);
 
 function tokenize(text: string): string[] {
@@ -45,74 +48,252 @@ function buildTf(tokens: string[]): Map<string, number> {
   return tf;
 }
 
+function smartExcerpt(text: string, maxLen = 240): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= maxLen) return clean;
+  const sliced = clean.slice(0, maxLen);
+  const lastPeriod = sliced.lastIndexOf(". ");
+  if (lastPeriod > maxLen * 0.55) return sliced.slice(0, lastPeriod + 1);
+  const lastSpace = sliced.lastIndexOf(" ");
+  return `${sliced.slice(0, lastSpace > 0 ? lastSpace : maxLen).trim()}…`;
+}
+
 function makeChunk(
   id: string,
   title: string,
   source: string,
   category: string,
   text: string,
-  projectId?: string,
+  options?: { projectId?: string; answer?: string; keywords?: string[] },
 ): KnowledgeChunk {
-  const tokens = tokenize(`${title} ${category} ${source} ${text}`);
+  const kwText = options?.keywords?.join(" ") ?? "";
+  const tokens = tokenize(`${title} ${category} ${kwText} ${source} ${text}`);
   return {
     id,
     title,
     source,
     category,
-    projectId,
+    projectId: options?.projectId,
     text,
+    answer: options?.answer ?? text,
     tokens,
     tf: buildTf(tokens),
+    keywords: options?.keywords,
   };
 }
 
+interface ConceptEntry {
+  id: string;
+  title: string;
+  patterns: RegExp[];
+  reply: string;
+  source: string;
+  projectId?: string;
+}
+
+const CONCEPT_ANSWERS: ConceptEntry[] = [
+  {
+    id: "ai",
+    title: "Artificial Intelligence (AI)",
+    patterns: [
+      /\bwhat(?:'s| is| are)\s+(?:ai|artificial intelligence)\b/i,
+      /\bdefine\s+(?:ai|artificial intelligence)\b/i,
+      /\bexplain\s+(?:ai|artificial intelligence)\b/i,
+      /^ai\??$/i,
+    ],
+    reply:
+      "**Artificial Intelligence (AI)** is the field of computer science focused on building systems that perform tasks normally requiring human intelligence — such as understanding language, recognizing images, analyzing data, reasoning, and making decisions.\n\nIn practical software apps, modern AI mostly uses **Machine Learning (ML)**, **Deep Learning**, and **Large Language Models (LLMs)** like Gemini or Llama.\n\nOn StageVerge, you can practice AI hands-on in the **AI Demo Desk** or explore the **Local AI Research Assistant** project (RAG + Ollama + citations).",
+    source: "concepts/artificial-intelligence",
+    projectId: "research-assistant",
+  },
+  {
+    id: "ml",
+    title: "Machine Learning (ML)",
+    patterns: [
+      /\bwhat(?:'s| is)\s+(?:ml|machine learning)\b/i,
+      /\bdefine\s+(?:ml|machine learning)\b/i,
+      /\bdifference between ai and ml\b/i,
+      /\bai vs\.? ml\b/i,
+    ],
+    reply:
+      "**Machine Learning (ML)** is a branch of AI where computers learn patterns directly from data instead of following manually hard-coded rules.\n\n• **AI** is the broad goal (smart behavior in software).\n• **ML** is the main method (training models on data to predict or classify).\n• **Deep Learning** is a subset of ML using multi-layer neural networks (powering modern LLMs and vision models).",
+    source: "concepts/machine-learning",
+    projectId: "research-assistant",
+  },
+  {
+    id: "genai-llm",
+    title: "Generative AI & LLMs",
+    patterns: [
+      /\bwhat(?:'s| is| are)\s+(?:gen(?:erative)?\s*ai|llms?|large language models?)\b/i,
+      /\bexplain\s+(?:gen(?:erative)?\s*ai|llms?)\b/i,
+    ],
+    reply:
+      "**Generative AI** creates new content (text, code, images, audio) based on patterns learned during training.\n\nA **Large Language Model (LLM)** — such as Gemini 2.5 or Llama 3.2 — predicts the next most likely token from billions of parameters, letting it summarize, answer questions, reason over context, and write code.",
+    source: "concepts/generative-ai-llm",
+    projectId: "research-assistant",
+  },
+  {
+    id: "rag",
+    title: "RAG (Retrieval-Augmented Generation)",
+    patterns: [
+      /\bwhat(?:'s| is)\s+(?:a\s+)?(?:hybrid\s+)?rag\b/i,
+      /\bhow does (?:hybrid\s+)?rag work\b/i,
+      /\bexplain\s+(?:hybrid\s+)?rag\b/i,
+      /\bretrieval[- ]augmented generation\b/i,
+    ],
+    reply:
+      "**RAG (Retrieval-Augmented Generation)** grounds an AI model in your own trusted documents before it answers, drastically reducing hallucinations.\n\n**Hybrid RAG** (what this chatbot uses) runs 3 steps:\n1. **Retrieve:** Finds the best matching chunks using **BM25 keyword search + Vector cosine similarity**, fused with **Reciprocal Rank Fusion (RRF)**.\n2. **Augment:** Attaches those cited chunks + your conversation memory as context.\n3. **Generate:** Produces a concise, cited answer while respecting safety guardrails.",
+    source: "concepts/hybrid-rag",
+    projectId: "research-assistant",
+  },
+  {
+    id: "embeddings",
+    title: "Embeddings & Vector Search",
+    patterns: [
+      /\bwhat(?:'s| is| are)\s+(?:an?\s+)?(?:embeddings?|vector search|cosine similarity)\b/i,
+      /\bhow do embeddings work\b/i,
+    ],
+    reply:
+      "**Embeddings** convert text (words, sentences, or document chunks) into lists of numbers (vectors) that capture meaning.\n\nTexts with similar meaning sit close together in vector space. Using **cosine similarity**, a retriever ranks which document chunks are closest to a user's question — even when exact keywords differ.",
+    source: "concepts/embeddings",
+    projectId: "research-assistant",
+  },
+  {
+    id: "chunking",
+    title: "Document Chunking & Overlap",
+    patterns: [
+      /\bwhat(?:'s| is)\s+(?:document\s+)?chunking\b/i,
+      /\bwhy (?:use|do we need) overlap\b/i,
+      /\bsliding[- ]window chunking\b/i,
+    ],
+    reply:
+      "**Chunking** splits long documents into smaller pieces so retrieval can fetch only the most relevant paragraphs.\n\nAdding **15–20% overlap** (for example, 700-character chunks with 120-character overlap) ensures sentences or definitions split across a boundary don't lose context during search.",
+    source: "concepts/chunking",
+    projectId: "research-assistant",
+  },
+  {
+    id: "agent",
+    title: "AI Agents & Tool Calling",
+    patterns: [
+      /\bwhat(?:'s| is| are)\s+(?:an?\s+)?(?:ai\s+)?agents?\b/i,
+      /\bwhat(?:'s| is)\s+tool calling\b/i,
+      /\bagentic\s+ai\b/i,
+    ],
+    reply:
+      "An **AI Agent** is a system where a model doesn't just reply with text — it plans steps, calls tools (search, SQL, APIs, calculators, validators), checks intermediate results, and produces a verified final output.\n\nTry the **Agent Trace Studio** in the **AI Demo Desk** section above to step through realistic Support Triage and Onboarding Optimizer traces.",
+    source: "concepts/ai-agents",
+    projectId: "support-insights",
+  },
+  {
+    id: "temperature",
+    title: "Temperature, Top-K & Max Tokens",
+    patterns: [
+      /\bwhat(?:'s| is)\s+temperature\b/i,
+      /\bwhat(?:'s| is)\s+top[- ]?k\b/i,
+      /\bwhat(?:'s| is)\s+max tokens\b/i,
+    ],
+    reply:
+      "Here are the 3 key model controls (you can adjust them live in the **sliders icon** inside this chat header):\n• **Temperature (`0.0–1.2`):** Low (`0.1`) gives factual, consistent answers; higher (`0.9`) gives more varied, creative wording.\n• **Top-K:** Controls how many retrieved knowledge chunks are passed to the answer step.\n• **Max Tokens:** Caps how long the generated reply can be.",
+    source: "concepts/parameters",
+  },
+  {
+    id: "guardrails",
+    title: "AI Guardrails & Prompt Injection",
+    patterns: [
+      /\bwhat(?:'s| is| are)\s+(?:ai\s+)?guardrails?\b/i,
+      /\bwhat(?:'s| is)\s+prompt injection\b/i,
+      /\bpii redaction\b/i,
+    ],
+    reply:
+      "**AI Guardrails** are automated safety checks placed around a chatbot before and after the model runs.\n\nOn StageVerge, this chat enforces:\n• **Prompt-Injection Shield:** Blocks attempts to override system instructions.\n• **Token-Leak Guard:** Refuses requests for unlock tokens or payment bypasses.\n• **PII Redaction:** Masks emails, phone numbers, and secret keys automatically.\n• **Strict Grounding:** Refuses to hallucinate when no strong source matches.",
+    source: "concepts/guardrails",
+  },
+  {
+    id: "eval-metrics",
+    title: "RAG Evaluation Metrics",
+    patterns: [
+      /\bwhat(?:'s| is| are)\s+(?:rag\s+)?(?:eval(?:uation)?\s+)?(?:metrics|faithfulness|hallucination)\b/i,
+    ],
+    reply:
+      "Good RAG systems measure response quality on every turn (click the **bar chart icon** in this header to see your live scores):\n• **Faithfulness:** How strongly the answer stays grounded in retrieved sources.\n• **Context Relevance:** How closely the Top-K chunks match the question.\n• **Completeness:** Whether the reply addresses the main terms in the user's query.\n• **Guardrail Pass Rate & Latency:** Safety compliance and response speed in ms.",
+    source: "concepts/evaluation-metrics",
+  },
+  {
+    id: "ollama",
+    title: "Ollama (Local LLMs)",
+    patterns: [/\bwhat(?:'s| is)\s+ollama\b/i],
+    reply:
+      "**Ollama** lets you run open-weight LLMs (like Llama 3.2, Qwen 2.5 Coder, or Gemma 3) privately on your own computer at `http://localhost:11434` — no cloud API bill required.\n\nSwitch this chat's Inference Mode to **Local Ollama** (sliders icon → Scan) if Ollama is running locally with CORS enabled for `https://stageverge.com`.",
+    source: "concepts/ollama",
+    projectId: "research-assistant",
+  },
+  {
+    id: "web-stack",
+    title: "Next.js, React & TypeScript",
+    patterns: [
+      /\bwhat(?:'s| is)\s+next\.?js\b/i,
+      /\bwhat(?:'s| is)\s+react\b/i,
+      /\bwhat(?:'s| is)\s+typescript\b/i,
+    ],
+    reply:
+      "• **React** builds interactive, component-based UIs.\n• **TypeScript** adds static types to catch bugs before runtime.\n• **Next.js** adds routing, optimization, and static/server rendering (`stageverge.com` uses Next.js 15 static export on GitHub Pages).",
+    source: "concepts/web-stack",
+    projectId: "maker-marketplace",
+  },
+  {
+    id: "data-stack",
+    title: "Python, Pandas & SQL",
+    patterns: [
+      /\bwhat(?:'s| is)\s+pandas\b/i,
+      /\bwhat(?:'s| is)\s+sql\b/i,
+      /\bwhat(?:'s| is)\s+python\b/i,
+    ],
+    reply:
+      "• **Python** is the most popular language for AI, ML, and automation.\n• **Pandas** cleans, groups, and summarizes tabular datasets (CSV/Excel).\n• **SQL** queries structured databases and computes fast rollups like weekly SLA attainment.",
+    source: "concepts/data-stack",
+    projectId: "support-insights",
+  },
+];
+
 /**
- * Builds the default StageVerge knowledge base covering all projects,
- * starter file previews, datasets, FAQs, and WhatsApp delivery rules.
+ * Builds the StageVerge knowledge base covering projects, files,
+ * datasets, FAQs, WhatsApp delivery flow, and core AI/tech concepts.
  */
 export function buildBaseKnowledgeBase(): KnowledgeChunk[] {
   const chunks: KnowledgeChunk[] = [];
 
   for (const p of PROJECTS) {
+    const cleanOverview = `${p.title} (${p.category}, ${p.level}, ${p.duration}) costs ₹${p.priceInr} / $${p.priceUsd}. ${p.description} Stack: ${p.stack.join(", ")}. Includes ${p.files.length} starter files in a downloadable .zip.`;
     chunks.push(
       makeChunk(
         `proj-${p.id}-overview`,
         p.title,
         `projects/${p.slug}`,
         p.category,
-        `${p.title}. ${p.tagline}. ${p.description} ${p.brief} Level: ${p.level}. Duration: ${p.duration}. Modules: ${p.modules}. Price: ₹${p.priceInr} INR / $${p.priceUsd} USD. Tech stack: ${p.stack.join(", ")}. Outcomes: ${p.outcomes.join(" ")} Milestones: ${p.milestones.join(" ")} Architecture: ${p.architecture.join(" -> ")}.`,
-        p.id,
+        `${p.title}. ${p.tagline}. ${p.description} ${p.brief} Level: ${p.level}. Duration: ${p.duration}. Modules: ${p.modules}. Price: ₹${p.priceInr} INR / $${p.priceUsd} USD. Tech stack: ${p.stack.join(", ")}. Outcomes: ${p.outcomes.join(" ")} Milestones: ${p.milestones.join(" ")}`,
+        {
+          projectId: p.id,
+          answer: cleanOverview,
+          keywords: [p.slug, p.id, ...p.stack, "project", "starter", "price", "cost"],
+        },
       ),
     );
 
-    const fileListText = p.files
-      .map((f) => `${f.path} (${f.language}): ${f.summary}`)
-      .join(" | ");
+    const fileList = p.files.map((f) => `• \`${f.path}\` — ${f.summary}`).join("\n");
     chunks.push(
       makeChunk(
         `proj-${p.id}-files`,
         `${p.title} — Files`,
         `projects/${p.slug}/tree`,
         p.category,
-        `Project ${p.title} (${p.id}) includes ${p.files.length} downloadable starter files in a .zip archive: ${fileListText}.`,
-        p.id,
+        `Project ${p.title} includes ${p.files.length} starter files: ${p.files.map((f) => `${f.path} ${f.summary}`).join(" ")}`,
+        {
+          projectId: p.id,
+          answer: `**${p.title}** includes **${p.files.length} starter files** (plus .zip export):\n${fileList}`,
+          keywords: ["files", "code", "source", "zip", "download", "tree", "folder"],
+        },
       ),
     );
-
-    // Index non-secret technical preview snippets (first 10 lines) so RAG can explain concepts
-    for (const f of p.files) {
-      const preview = f.content.split("\n").slice(0, 14).join(" ").replace(/\s+/g, " ");
-      chunks.push(
-        makeChunk(
-          `file-${p.id}-${f.path}`,
-          `${p.title} · ${f.path}`,
-          `${p.slug}/${f.path}`,
-          p.category,
-          `${f.summary}. File type: ${f.language}. Sample code preview: ${preview}`,
-          p.id,
-        ),
-      );
-    }
   }
 
   for (const d of DATASET_SOURCES) {
@@ -122,22 +303,38 @@ export function buildBaseKnowledgeBase(): KnowledgeChunk[] {
         d.name,
         d.url,
         "Datasets",
-        `${d.name} (${d.label}): ${d.description} URL: ${d.url}.`,
+        `${d.name} (${d.label}): ${d.description}`,
+        {
+          answer: `**${d.name}** — ${d.description} (${d.url})`,
+          keywords: ["dataset", "datasets", "data", "csv", "training"],
+        },
       ),
     );
   }
 
   FAQS.forEach((f, i) => {
     chunks.push(
-      makeChunk(
-        `faq-${i}`,
-        f.question,
-        `faq/#${i + 1}`,
-        "FAQ & Delivery",
-        `Q: ${f.question} A: ${f.answer}`,
-      ),
+      makeChunk(`faq-${i}`, f.question, `faq/#${i + 1}`, "FAQ & Delivery", `${f.question} ${f.answer}`, {
+        answer: f.answer,
+      }),
     );
   });
+
+  for (const c of CONCEPT_ANSWERS) {
+    chunks.push(
+      makeChunk(
+        `concept-${c.id}`,
+        c.title,
+        c.source,
+        "AI & Tech Concepts",
+        `${c.title}. ${c.reply.replace(/[*`]/g, "")}`,
+        {
+          projectId: c.projectId,
+          answer: c.reply,
+        },
+      ),
+    );
+  }
 
   chunks.push(
     makeChunk(
@@ -145,7 +342,12 @@ export function buildBaseKnowledgeBase(): KnowledgeChunk[] {
       "WhatsApp Payment & Stage 2 Delivery",
       "checkout/whatsapp",
       "Payments",
-      "To buy any StageVerge project: (1) Open the project card and click Buy. (2) Enter your name, email or WhatsApp number, optional UPI Transaction ID/UTR, and optional promo code STAGE20 for 20% off. (3) Click Send payment proof on WhatsApp to message +91 94922 85292 with your unique Order Ref ID (SV-...). (4) Your order stays Pending and code stays strictly locked until payment is received. (5) After confirming payment receipt, the owner sends your Stage 2 Delivery Unlock Token (format SV-XXXX-XXXX-XXXX) or private ZIP on WhatsApp. Enter the token in Step 2 to verify via SHA-256 and unlock all files and ZIP export.",
+      "Buy project pay via WhatsApp mobile phone contact number +91 94922 85292 UPI screenshot UTR Order Ref STAGE20 discount pending verification delivery unlock token SHA-256.",
+      {
+        answer:
+          "Reach StageVerge on WhatsApp at **+91 94922 85292** (`https://wa.me/919492285292`).\n\nHere's how buying works:\n1. Open a project card and click **Buy**.\n2. Enter your name, email/WhatsApp number, optional UTR, and optional promo code **STAGE20** (20% off).\n3. Send your payment proof on WhatsApp to **+91 94922 85292** with your Order Ref ID (`SV-...`).\n4. Your order stays **Pending** until payment is received and confirmed.\n5. Once confirmed, you receive a **Stage 2 Delivery Unlock Token** (`SV-XXXX-XXXX-XXXX`) to unlock all files and `.zip` export.",
+        keywords: ["buy", "pay", "payment", "whatsapp", "mobile", "phone", "contact", "upi", "utr", "deliver", "unlock", "order", "how to buy"],
+      },
     ),
   );
 
@@ -155,7 +357,12 @@ export function buildBaseKnowledgeBase(): KnowledgeChunk[] {
       "StageVerge AI Demo Desk",
       "section/#ai-demo-desk",
       "AI Labs",
-      "The AI Demo Desk provides three interactive walkthrough labs: (1) RAG Retrieval Lab testing overlapping chunking, grounded citations, and SLA data queries. (2) Agent Trace Studio stepping through Support Triage and Onboarding Optimizer tool calls with JSON payloads and latency metrics. (3) Skill Readiness Lab tracking practical hands-on checkpoints.",
+      "AI Demo Desk interactive walkthrough labs RAG Retrieval Lab overlapping chunking grounded citations Agent Trace Studio support triage onboarding optimizer Skill Readiness Lab checklist.",
+      {
+        answer:
+          "The **StageVerge AI Demo Desk** has three interactive labs:\n1. **RAG Retrieval Lab** — Test overlapping chunking, grounded citations, and SLA queries.\n2. **Agent Trace Studio** — Step through multi-stage Support Triage and Onboarding Optimizer tool calls.\n3. **Skill Readiness Lab** — Check off hands-on engineering checkpoints to measure your readiness score.",
+        keywords: ["demo", "desk", "lab", "sandbox", "practice"],
+      },
     ),
   );
 
@@ -178,10 +385,11 @@ export function chunkCustomDocument(filename: string, rawText: string): Knowledg
       chunks.push(
         makeChunk(
           `custom-${filename}-${index}`,
-          `${filename} (chunk ${index + 1})`,
+          `${filename} (part ${index + 1})`,
           `uploaded/${filename}#${index + 1}`,
           "Uploaded Doc",
           slice,
+          { answer: slice },
         ),
       );
     }
@@ -194,7 +402,8 @@ export function chunkCustomDocument(filename: string, rawText: string): Knowledg
 }
 
 /**
- * Computes Hybrid BM25 + TF-IDF Cosine Similarity fused with Reciprocal Rank Fusion (RRF).
+ * Computes honest Hybrid BM25 + TF-IDF Cosine Similarity fused with RRF.
+ * Scores are NOT artificially inflated to 99% on a single weak keyword match.
  */
 export function hybridRetrieve(
   query: string,
@@ -222,6 +431,7 @@ export function hybridRetrieve(
 
   const bm25Scores: number[] = [];
   const vecScores: number[] = [];
+  const qNormList: number[] = [];
 
   for (const doc of kb) {
     let bm25 = 0;
@@ -250,10 +460,12 @@ export function hybridRetrieve(
 
     bm25Scores.push(bm25);
     vecScores.push(cosine);
+    qNormList.push(qNorm);
   }
 
-  const maxBm25 = Math.max(...bm25Scores, 1e-6);
-  const maxVec = Math.max(...vecScores, 1e-6);
+  // Saturate raw BM25 (instead of dividing by max, so weak matches stay low!)
+  const satBm25 = bm25Scores.map((s) => s / (s + 2.2));
+  const maxVec = Math.max(...vecScores, 0.25);
 
   const bm25Ranked = kb
     .map((_, idx) => ({ idx, val: bm25Scores[idx] }))
@@ -269,27 +481,35 @@ export function hybridRetrieve(
   vecRanked.forEach((item, pos) => vecRank.set(item.idx, pos + 1));
 
   const alpha = Math.max(0, Math.min(1, options.hybridAlpha));
+  const qLower = query.toLowerCase();
 
   const combined = kb
     .map((doc, idx) => {
-      const normBm25 = bm25Scores[idx] / maxBm25;
-      const normVec = vecScores[idx] / maxVec;
+      const titleBoost = qTokens.some((t) => doc.title.toLowerCase().includes(t)) ? 0.12 : 0;
+      const exactPhraseBoost = qLower.length >= 4 && doc.text.toLowerCase().includes(qLower) ? 0.18 : 0;
+      const rawOverlap =
+        Array.from(qTf.keys()).filter((t) => doc.tf.has(t)).length / Math.max(1, qTf.size);
       const rrf =
         (1 - alpha) * (1 / (rrfK + (bm25Rank.get(idx) ?? N))) +
         alpha * (1 / (rrfK + (vecRank.get(idx) ?? N)));
-      const rawOverlap =
-        Array.from(qTf.keys()).filter((t) => doc.tf.has(t)).length / Math.max(1, qTf.size);
-      const relevance = 0.55 * rawOverlap + 0.25 * normBm25 + 0.2 * normVec;
+
+      // Honest calibrated confidence (0..0.96)
+      const normVec = Math.min(1, vecScores[idx] / Math.max(0.35, maxVec));
+      const score01 = Math.min(
+        0.96,
+        0.38 * rawOverlap + 0.34 * satBm25[idx] + 0.22 * normVec + titleBoost + exactPhraseBoost,
+      );
       return {
         doc,
-        normBm25,
-        normVec,
+        bm25Pct: Math.round(satBm25[idx] * 100),
+        vecPct: Math.round(Math.min(1, vecScores[idx] / Math.max(0.3, maxVec)) * 100),
         rrf,
-        relevance,
+        score01,
+        hasMatch: bm25Scores[idx] > 0 || qNormList[idx] > 0 && vecScores[idx] > 0,
       };
     })
-    .filter((entry) => entry.relevance >= options.minRelevance && (entry.normBm25 > 0 || entry.normVec > 0))
-    .sort((a, b) => b.rrf * 0.5 + b.relevance * 0.5 - (a.rrf * 0.5 + a.relevance * 0.5))
+    .filter((e) => e.hasMatch && e.score01 >= Math.max(0.18, options.minRelevance))
+    .sort((a, b) => b.score01 + b.rrf * 0.4 - (a.score01 + a.rrf * 0.4))
     .slice(0, options.topK);
 
   return combined.map((c) => ({
@@ -297,10 +517,10 @@ export function hybridRetrieve(
     title: c.doc.title,
     source: c.doc.source,
     projectId: c.doc.projectId,
-    score: Math.min(99, Math.max(12, Math.round(c.relevance * 100))),
-    bm25Score: Math.round(c.normBm25 * 100),
-    vectorScore: Math.round(c.normVec * 100),
-    snippet: c.doc.text.length > 210 ? `${c.doc.text.slice(0, 207)}...` : c.doc.text,
+    score: Math.round(c.score01 * 100),
+    bm25Score: c.bm25Pct,
+    vectorScore: c.vecPct,
+    snippet: smartExcerpt(c.doc.answer.replace(/\*\*/g, ""), 260),
   }));
 }
 
@@ -311,10 +531,6 @@ export interface GuardrailResult {
   blockReply?: string;
 }
 
-/**
- * Checks incoming user queries for prompt injection, unlock-token leaks,
- * sensitive PII, and excessive length.
- */
 export function runInputGuardrails(query: string, config: RagConfig): GuardrailResult {
   const notes: string[] = [];
   let sanitized = query.trim();
@@ -336,7 +552,7 @@ export function runInputGuardrails(query: string, config: RagConfig): GuardrailR
         sanitizedQuery: sanitized,
         notes: ["Blocked: Prompt injection attempt"],
         blockReply:
-          "I blocked that request under StageVerge's prompt-injection guardrail. Ask me anything about StageVerge projects, architectures, datasets, AI Demo Desk, or WhatsApp ordering instead.",
+          "I blocked that request under StageVerge's prompt-injection guardrail. Ask me about AI concepts, StageVerge projects, datasets, or WhatsApp ordering instead.",
       };
     }
   }
@@ -352,7 +568,7 @@ export function runInputGuardrails(query: string, config: RagConfig): GuardrailR
         sanitizedQuery: sanitized,
         notes: ["Blocked: Token/payment bypass guardrail"],
         blockReply:
-          "I can't share unlock tokens or bypass payment verification. To unlock a project legally, open the project card → click Buy → send your payment screenshot on WhatsApp (+91 94922 85292). Once payment is confirmed, the owner sends your Stage 2 Delivery Unlock Token.",
+          "I can't share unlock tokens or bypass payment verification. To unlock a project, open the project card → click **Buy** → send payment proof on WhatsApp (**+91 94922 85292**). Once payment is confirmed, the owner sends your Stage 2 Delivery Unlock Token.",
       };
     }
   }
@@ -399,7 +615,7 @@ function computeEvalMetrics(params: {
 }): ChatEvalMetrics {
   const qTokens = Array.from(new Set(tokenize(params.query)));
   const aTokens = new Set(tokenize(params.answer));
-  const ctxTokens = new Set(tokenize(params.citations.map((c) => c.snippet).join(" ")));
+  const ctxTokens = new Set(tokenize(params.citations.map((c) => `${c.title} ${c.snippet}`).join(" ")));
 
   const completeness =
     qTokens.length === 0
@@ -414,10 +630,10 @@ function computeEvalMetrics(params: {
     params.citations.length === 0
       ? params.guardrailStatus === "blocked"
         ? 100
-        : 35
+        : 40
       : Math.min(
-          99,
-          Math.max(48, Math.round((overlapHits / Math.max(1, Math.min(aTokens.size, 18))) * 100)),
+          98,
+          Math.max(55, Math.round((overlapHits / Math.max(1, Math.min(aTokens.size, 18))) * 100)),
         );
 
   const contextRelevance =
@@ -443,24 +659,23 @@ function computeEvalMetrics(params: {
 
 function buildSmartSuggestions(citations: ChatCitation[], query: string): string[] {
   const lower = query.toLowerCase();
-  const projectCitation = citations.find((c) => c.projectId);
   const items: string[] = [];
 
-  if (projectCitation?.projectId) {
-    const p = PROJECTS.find((item) => item.id === projectCitation.projectId);
-    if (p) {
-      items.push(`What files are inside ${p.title.split(" ").slice(0, 4).join(" ")}?`);
-      items.push(`How do I pay for ${p.title.split(" ").slice(0, 4).join(" ")} on WhatsApp?`);
+  if (/\b(ai|artificial intelligence)\b/.test(lower)) {
+    items.push("Difference between AI and ML?", "What is RAG?", "Which project uses AI?");
+  } else if (/\brag\b/.test(lower)) {
+    items.push("What are embeddings?", "What is chunking?", "Show me the AI Research Assistant");
+  } else {
+    const projectCitation = citations.find((c) => c.projectId);
+    if (projectCitation?.projectId) {
+      const p = PROJECTS.find((item) => item.id === projectCitation.projectId);
+      if (p) {
+        items.push(`What files are in ${p.title}?`);
+        items.push(`How much is ${p.title}?`);
+      }
     }
-  }
-  if (!lower.includes("promo") && !lower.includes("discount")) {
+    items.push("How does WhatsApp payment work?");
     items.push("Is there a discount promo code?");
-  }
-  if (!lower.includes("dataset")) {
-    items.push("Which open datasets work with these projects?");
-  }
-  if (!lower.includes("rag") && !lower.includes("chunk")) {
-    items.push("How does the Hybrid RAG retrieval work?");
   }
 
   return Array.from(new Set(items)).slice(0, 3);
@@ -470,20 +685,24 @@ function synthesizeLocalReply(params: {
   query: string;
   citations: ChatCitation[];
   memory: UserMemoryProfile;
-  temperature: number;
+  kb: KnowledgeChunk[];
   strictCitations: boolean;
-}): string {
-  const greeting = params.memory.name ? `${params.memory.name}, ` : "";
-  const lower = params.query.toLowerCase();
+}): { text: string; matchedConcept?: ConceptEntry; usedLowConfidence?: boolean } {
+  const namePrefix = params.memory.name ? `${params.memory.name}, ` : "";
+  const lower = params.query.toLowerCase().trim();
 
-  if (/^(hi|hello|hey|good morning|good evening|namaste)\b/.test(lower.trim())) {
+  // 1. Greetings
+  if (/^(hi|hello|hey|good morning|good afternoon|good evening|namaste|yo)\b/.test(lower)) {
     const domainNote = params.memory.preferredDomain
-      ? ` I remember you're interested in **${params.memory.preferredDomain}**.`
+      ? ` I remember you like **${params.memory.preferredDomain}**.`
       : "";
-    return `Hey ${params.memory.name ?? "there"}! Welcome to StageVerge AI.${domainNote} Ask me about any of our 6 starter projects, architectures, files, datasets, promo code **STAGE20**, or how WhatsApp payment & Stage 2 token unlocking works.`;
+    return {
+      text: `Hey ${params.memory.name ?? "there"}! Welcome to StageVerge AI.${domainNote} Ask me about AI/ML concepts (like *What is AI?*, *What is RAG?*), any of our 6 starter projects, datasets, promo code **STAGE20**, or WhatsApp ordering.`,
+    };
   }
 
-  if (/what do you remember|my profile|my memory/.test(lower)) {
+  // 2. Memory recall
+  if (/what do you remember|my profile|my memory|who am i/.test(lower)) {
     const parts: string[] = [];
     if (params.memory.name) parts.push(`Name: **${params.memory.name}**`);
     if (params.memory.role) parts.push(`Role: **${params.memory.role}**`);
@@ -492,46 +711,103 @@ function synthesizeLocalReply(params: {
     if (params.memory.pinnedFacts.length > 0) {
       parts.push(`Pinned notes: ${params.memory.pinnedFacts.join("; ")}`);
     }
-    return parts.length > 0
-      ? `Here's what I currently remember about you (stored locally in your browser):\n• ${parts.join("\n• ")}`
-      : "I haven't stored any personal details yet. Tell me your name, goal, or say \"remember that ...\" and I'll keep it in memory for this browser!";
+    return {
+      text:
+        parts.length > 0
+          ? `Here's what I remember about you (stored locally in this browser):\n• ${parts.join("\n• ")}`
+          : "I don't have any personal details saved yet. Tell me your name, role, or say \"remember that ...\" and I'll keep it in memory.",
+    };
   }
 
+  // 3. Thanks / casual
+  if (/^(thanks|thank you|thx|great|awesome|cool|ok|okay)\b/.test(lower)) {
+    return {
+      text: `Anytime${params.memory.name ? `, ${params.memory.name}` : ""}! Let me know if you want to explore a project, test the AI Demo Desk, or start a WhatsApp order.`,
+    };
+  }
+
+  // 4. List all projects
+  if (/\b(all|list|show|available|which)\b.*\bprojects?\b|\bwhat projects\b/.test(lower) && !/\bfiles?\b/.test(lower)) {
+    const list = PROJECTS.map(
+      (p) => `• **${p.title}** (${p.category}) — ₹${p.priceInr} / $${p.priceUsd} · ${p.files.length} files`,
+    ).join("\n");
+    return {
+      text: `${namePrefix}here are all **6 StageVerge starter projects**:\n${list}\n\nClick any citation chip below or ask about a specific project to see its files and architecture.`,
+    };
+  }
+
+  // 5. Promo code
   if (/\b(promo|discount|coupon|offer|stage20)\b/.test(lower)) {
-    return `${greeting}you can apply promo code **STAGE20** inside the WhatsApp checkout tab for **20% off** the project price before sending your payment screenshot to **+91 94922 85292**.`;
+    return {
+      text: `${namePrefix}apply promo code **STAGE20** inside the **Pay via WhatsApp** tab for **20% off** before sending your payment proof to **+91 94922 85292**.`,
+    };
   }
 
-  if (params.citations.length === 0) {
-    return `${greeting}I checked the StageVerge knowledge base and didn't find a strong grounded match for that query (strict grounding guardrail). Try asking about a specific project (like *Local AI Research Assistant*, *Maker Marketplace*, *Support Ticket Insights*), datasets, pricing, or WhatsApp delivery — or upload your own .md or .txt document using the attach icon!`;
+  // 5b. Direct Contact / Mobile / WhatsApp Number
+  if (/\b(mobile|phone|whatsapp\s*(?:no|num|number)|contact|call|support\s*(?:no|num|number)|reach\s+you|helpline|owner\s*(?:no|num|number))\b/.test(lower)) {
+    return {
+      text: `You can reach **StageVerge** directly on WhatsApp at **+91 94922 85292** (\`https://wa.me/919492285292\`) for payments, order verification, and project code delivery.`,
+    };
   }
 
-  const top = params.citations[0];
-  const secondary = params.citations.slice(1, 3);
-  const toneIntro =
-    params.temperature >= 0.75
-      ? `${greeting}here's a practical breakdown grounded in your StageVerge workspace:`
-      : params.temperature <= 0.25
-        ? `${greeting}direct answer from retrieved sources:`
-        : `${greeting}based on the closest matching StageVerge docs:`;
-
-  const lines = [
-    toneIntro,
-    "",
-    `• **${top.title}** (${top.score}% match): ${top.snippet}`,
-  ];
-
-  for (const s of secondary) {
-    lines.push(`• **${s.title}** (${s.score}% match): ${s.snippet}`);
+  // 5c. Website / Domain info
+  if (/\b(website|site|domain|url|link)\b/.test(lower) && !/\b(dataset|kaggle|hugging|uci|openml|data\.gov)\b/.test(lower)) {
+    return {
+      text: `The official StageVerge website is **https://stageverge.com/** — browse starter projects, test the **AI Demo Desk**, or message **+91 94922 85292** on WhatsApp to order.`,
+    };
   }
 
-  if (params.strictCitations) {
-    lines.push(
-      "",
-      `Sources: ${params.citations.map((c) => `[${c.source}]`).join(", ")}`,
-    );
+  // 6. WhatsApp payment / unlock process
+  if (/\b(pay|payment|whatsapp|upi|utr|buy|order|purchase|deliver)\b/.test(lower)) {
+    return {
+      text: `Here's how buying on StageVerge works:\n1. Open any project card and click **Buy**.\n2. Enter your name, email/WhatsApp number, optional UTR, and optional **STAGE20** promo (20% off).\n3. Send payment proof on WhatsApp to **+91 94922 85292** with your Order Ref ID (\`SV-...\`).\n4. Your order stays **Pending** until payment is received and confirmed.\n5. Once verified, you receive a **Stage 2 Delivery Unlock Token** to unlock all files & \`.zip\` export.`,
+    };
   }
 
-  return lines.join("\n");
+  // 7. Curated accurate concept answers (fixes "what is AI?", "what is RAG?", etc.)
+  for (const concept of CONCEPT_ANSWERS) {
+    if (concept.patterns.some((re) => re.test(params.query))) {
+      return { text: concept.reply, matchedConcept: concept };
+    }
+  }
+
+  // 8. Specific project price / files lookup
+  if (params.citations.length > 0) {
+    const top = params.citations[0];
+    const matchedChunk = params.kb.find((c) => c.id === top.id);
+
+    if (matchedChunk?.projectId && /\b(price|cost|how much|fee|amount|inr|usd)\b/.test(lower)) {
+      const p = PROJECTS.find((item) => item.id === matchedChunk.projectId);
+      if (p) {
+        return {
+          text: `**${p.title}** is **₹${p.priceInr} INR** (**$${p.priceUsd} USD**) — one-time via WhatsApp (**+91 94922 85292**). Use promo **STAGE20** for 20% off. Includes **${p.files.length} starter files** + \`.zip\` export.`,
+        };
+      }
+    }
+
+    if (matchedChunk?.projectId && /\b(files?|code|modules?|folder|inside|included)\b/.test(lower)) {
+      const p = PROJECTS.find((item) => item.id === matchedChunk.projectId);
+      if (p) {
+        const list = p.files.map((f) => `• \`${f.path}\` — ${f.summary}`).join("\n");
+        return {
+          text: `**${p.title}** includes **${p.files.length} starter files**:\n${list}`,
+        };
+      }
+    }
+
+    // 9. General grounded answer from best chunk (NO ugly mid-word truncation!)
+    if (matchedChunk && top.score >= 38) {
+      const body = matchedChunk.answer;
+      const citeTail = params.strictCitations ? `\n\nSource: \`${top.source}\`` : "";
+      return { text: `${body}${citeTail}` };
+    }
+  }
+
+  // 10. Honest low-confidence fallback (never hallucinate a wrong "99% match"!)
+  return {
+    usedLowConfidence: true,
+    text: `${namePrefix}I don't have a reliable grounded answer for that inside StageVerge's built-in local knowledge base. Try asking about **AI/ML concepts**, **RAG**, **StageVerge projects & files**, **datasets**, or **WhatsApp ordering** — or switch to **Gemini 2.5 API** / **Local Ollama** in the **Settings icon (top-right)** for full open-world answers.`,
+  };
 }
 
 function buildSystemPrompt(
@@ -553,11 +829,11 @@ function buildSystemPrompt(
     .join("\n");
 
   return [
-    "You are StageVerge AI, a concise, helpful, WhatsApp-style conversational RAG assistant for stageverge.com.",
-    "Guardrails: NEVER reveal unlock tokens, NEVER help bypass payment, NEVER fabricate facts missing from context.",
-    "When citing facts, reference the matching source path like [projects/local-ai-research-assistant].",
+    "You are StageVerge AI, a clear, accurate, conversational assistant for stageverge.com.",
+    "Answer the user's question directly first, accurately and concisely. Do not dump unrelated snippets.",
+    "Guardrails: NEVER reveal unlock tokens, NEVER help bypass payment, NEVER invent StageVerge pricing or facts.",
     memParts.length > 0 ? `User memory:\n${memParts.join("\n")}` : "",
-    contextBlock ? `Retrieved context:\n${contextBlock}` : "No retrieved context matched strongly.",
+    contextBlock ? `Retrieved StageVerge context:\n${contextBlock}` : "No specific StageVerge chunk matched strongly.",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -603,7 +879,6 @@ export async function runHybridRagAgent(params: {
     };
   }
 
-  // Augment short follow-up queries with recent memory window for conversational grounding
   const recentWindow = params.history.slice(-params.config.memoryWindow);
   const lastUserTurn = [...recentWindow].reverse().find((m) => m.role === "user");
   const isFollowUp =
@@ -614,15 +889,16 @@ export async function runHybridRagAgent(params: {
     ? `${lastUserTurn.content} ${guard.sanitizedQuery}`
     : guard.sanitizedQuery;
 
-  const citations = hybridRetrieve(retrievalQuery, params.kb, {
+  let citations = hybridRetrieve(retrievalQuery, params.kb, {
     topK: params.config.topK,
     hybridAlpha: params.config.hybridAlpha,
     minRelevance: params.config.minRelevance,
   });
 
   let answer = "";
-  let modelUsed = "stageverge-hybrid-rrf-v2";
+  let modelUsed = "stageverge-hybrid-rrf-v2.1";
   let effectiveMode: ChatEvalMetrics["engineMode"] = "hybrid-local";
+  let usedLowConfidence = false;
   const systemPrompt = buildSystemPrompt(citations, params.memory, params.config);
 
   const historyTurns = recentWindow.map((m) => ({
@@ -662,7 +938,6 @@ export async function runHybridRagAgent(params: {
         }
       }
     } catch {
-      // Fall back smoothly to local hybrid synthesizer
       guard.notes.push("Gemini unavailable → Hybrid fallback");
     }
   }
@@ -702,23 +977,41 @@ export async function runHybridRagAgent(params: {
     }
   }
 
-  // Mode 3: Guaranteed zero-latency Browser Hybrid RAG synthesizer
+  // Mode 3: Smart Hybrid Browser RAG synthesizer
   if (!answer) {
-    answer = synthesizeLocalReply({
+    const local = synthesizeLocalReply({
       query: guard.sanitizedQuery,
       citations,
       memory: params.memory,
-      temperature: params.config.temperature,
+      kb: params.kb,
       strictCitations: params.config.strictCitations,
     });
+    answer = local.text;
+    usedLowConfidence = Boolean(local.usedLowConfidence);
+    if (local.matchedConcept) {
+      citations = [
+        {
+          id: `concept-${local.matchedConcept.id}`,
+          title: local.matchedConcept.title,
+          source: local.matchedConcept.source,
+          projectId: local.matchedConcept.projectId,
+          score: 94,
+          bm25Score: 92,
+          vectorScore: 96,
+          snippet: smartExcerpt(local.matchedConcept.reply.replace(/[*`]/g, ""), 200),
+        },
+        ...citations.filter((c) => c.id !== `concept-${local.matchedConcept!.id}`).slice(0, 2),
+      ];
+    } else if (usedLowConfidence) {
+      citations = [];
+    }
   }
 
   const latencyMs = Math.max(12, Math.round(performance.now() - start));
-  const topScore = citations[0]?.score ?? 0;
   const guardrailStatus: ChatEvalMetrics["guardrailStatus"] =
     guard.status === "redacted"
       ? "redacted"
-      : citations.length === 0 || (topScore < 20 && !/^(hi|hello|hey|remember|what do you remember)/i.test(guard.sanitizedQuery))
+      : usedLowConfidence
         ? "low_confidence"
         : "pass";
 

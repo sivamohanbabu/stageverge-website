@@ -62,21 +62,28 @@ function createWelcomeMessage(): ChatMessage {
     content:
       "Hi! I'm **StageVerge AI** — a hybrid RAG assistant running BM25 + vector ranking right in your browser (with optional Ollama & Gemini 2.5 BYOK). Ask about projects, architectures, datasets, or WhatsApp ordering — or attach your own `.md`/`.txt` file.",
     suggestions: [
+      "What is AI?",
       "Which project uses RAG and Ollama?",
       "How does WhatsApp payment work?",
-      "Is there a discount promo code?",
     ],
   };
 }
 
 function formatRichText(content: string) {
   return content.split("\n").map((line, idx) => {
-    const parts = line.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
+    const parts = line.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g);
     return (
       <p key={idx} className={line.trim() === "" ? "rag-spacer" : "rag-line"}>
         {parts.map((part, pIdx) => {
           if (part.startsWith("**") && part.endsWith("**")) {
             return <strong key={pIdx}>{part.slice(2, -2)}</strong>;
+          }
+          if (part.startsWith("`") && part.endsWith("`")) {
+            return (
+              <code key={pIdx} className="rag-inline-code">
+                {part.slice(1, -1)}
+              </code>
+            );
           }
           if (part.startsWith("*") && part.endsWith("*")) {
             return <em key={pIdx}>{part.slice(1, -1)}</em>;

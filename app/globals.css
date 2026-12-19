@@ -2704,6 +2704,15 @@ pre {
   height: 6px;
 }
 
+.rag-inline-code {
+  font-size: 0.78rem;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--blue-50);
+  color: var(--blue-800);
+  border: 1px solid var(--blue-100);
+}
+
 .rag-citations {
   margin-top: 8px;
   display: flex;
