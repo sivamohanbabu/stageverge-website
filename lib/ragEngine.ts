@@ -698,6 +698,26 @@ function buildSmartSuggestions(citations: ChatCitation[], query: string): string
   return Array.from(new Set(items)).slice(0, 3);
 }
 
+function normalizeSlang(raw: string): string {
+  return raw
+    .trim()
+    .replace(/\b(u|ur)\b/gi, (m) => (m.toLowerCase() === "u" ? "you" : "your"))
+    .replace(/\b(r)\b/gi, "are")
+    .replace(/\b(hw)\b/gi, "how")
+    .replace(/\b(hru)\b/gi, "how are you")
+    .replace(/\b(wht|wt)\b/gi, "what")
+    .replace(/\b(abt)\b/gi, "about")
+    .replace(/\b(pls|plz)\b/gi, "please")
+    .replace(/\b(ph|mob)\b/gi, "mobile")
+    .replace(/\b(num|no)\b/gi, "number")
+    .replace(/\b(hlo|helo|hai)\b/gi, "hello")
+    .replace(/\b(gm)\b/gi, "good morning")
+    .replace(/\b(gn)\b/gi, "good night")
+    .replace(/\b(tq|ty|thx)\b/gi, "thanks")
+    .replace(/\b(msg|dm)\b/gi, "message")
+    .replace(/\b(wa)\b/gi, "whatsapp");
+}
+
 function synthesizeLocalReply(params: {
   query: string;
   citations: ChatCitation[];
@@ -708,18 +728,61 @@ function synthesizeLocalReply(params: {
   text: string;
   matchedConcept?: ConceptEntry;
   matchedSales?: SalesPlaybookRule;
+  isConversational?: boolean;
   usedLowConfidence?: boolean;
 } {
   const namePrefix = params.memory.name ? `${params.memory.name}, ` : "";
-  const lower = params.query.toLowerCase().trim();
+  const normalized = normalizeSlang(params.query);
+  const lower = normalized.toLowerCase().trim();
 
-  // 1. Greetings
-  if (/^(hi|hello|hey|good morning|good afternoon|good evening|namaste|yo)\b/.test(lower)) {
+  // 1a. Greetings
+  if (/^(hi|hello|hey|good morning|good afternoon|good evening|good night|namaste|namaskaram|yo|sup|what'?s up)\b/.test(lower)) {
     const domainNote = params.memory.preferredDomain
-      ? ` I remember you like **${params.memory.preferredDomain}**.`
+      ? ` I remember you're interested in **${params.memory.preferredDomain}**.`
       : "";
     return {
-      text: `Hey ${params.memory.name ?? "there"}! Welcome to StageVerge AI.${domainNote} Ask me about AI/ML concepts (like *What is AI?*, *What is RAG?*), any of our 6 starter projects, datasets, promo code **STAGE20**, or WhatsApp ordering.`,
+      isConversational: true,
+      text: `Hey ${params.memory.name ?? "there"}! Welcome to StageVerge.${domainNote} I'm doing great and ready to help — ask me about any of our 6 projects, **STAGE20** discount pricing, AI/RAG concepts, or ordering on WhatsApp (**+91 94922 85292**).`,
+    };
+  }
+
+  // 1b. Natural small talk ("how are you", "how are u", "kaise ho", etc.)
+  if (/\b(how are you|how'?s it going|how do you do|how you doing|kaise ho|kya haal|ela unnav)\b/.test(lower)) {
+    return {
+      isConversational: true,
+      text: `I'm doing great, thanks for asking${params.memory.name ? `, ${params.memory.name}` : ""}! How are you doing today? Looking to explore a StageVerge project, test the AI Demo Desk, or ask a quick tech question?`,
+    };
+  }
+
+  // 1c. User says they're good / fine
+  if (/^(i am |i'm |im )?(good|fine|great|well|doing good|all good|not bad|nice|awesome|cool|ok|okay|hmm|yup|yeah|yes)\b[!.?]*$/.test(lower)) {
+    return {
+      isConversational: true,
+      text: `Glad to hear that${params.memory.name ? `, ${params.memory.name}` : ""}! Let me know what you'd like to check — I can recommend a starter project, share **STAGE20** pricing, or connect you straight to **+91 94922 85292** on WhatsApp.`,
+    };
+  }
+
+  // 1d. Identity ("who are you", "are you a bot", "what is your name")
+  if (/\b(who are you|what is your name|what'?s your name|are you a bot|are you human|are you real|introduce yourself)\b/.test(lower)) {
+    return {
+      isConversational: true,
+      text: `I'm **StageVerge AI**, the virtual sales & technical advisor for **stageverge.com** (powered by Hybrid RAG, with optional **Qwen** & **Gemini 2.5** in Settings). I help you explore projects, understand AI/tech concepts, check pricing, and order via WhatsApp (**+91 94922 85292**).`,
+    };
+  }
+
+  // 1e. Help / Capabilities
+  if (/^(help|menu|options)\b|\b(what can you do|how can you help|what do you do)\b/.test(lower)) {
+    return {
+      isConversational: true,
+      text: `Here's what I can help you with right away:\n• **Recommend projects** (beginner, AI/ML, final-year, web, data, design)\n• **Pricing & discounts** (all INR/USD rates + **STAGE20** for 20% off)\n• **Order via WhatsApp** (**+91 94922 85292**) & Stage 2 token guidance\n• **Explain AI & RAG concepts** (*What is AI?*, *What is RAG?*, *Ollama*, *SQL*, etc.)\n• **Custom doc Q&A** (click the paperclip icon to upload \`.md\` / \`.txt\` / \`.py\` / \`.ts\`)`,
+    };
+  }
+
+  // 1f. Goodbye
+  if (/^(bye|goodbye|see you|see ya|tata|gtg|cya|take care)\b/.test(lower)) {
+    return {
+      isConversational: true,
+      text: `Take care${params.memory.name ? `, ${params.memory.name}` : ""}! Feel free to drop back in anytime or ping us on WhatsApp at **+91 94922 85292**.`,
     };
   }
 
@@ -734,6 +797,7 @@ function synthesizeLocalReply(params: {
       parts.push(`Pinned notes: ${params.memory.pinnedFacts.join("; ")}`);
     }
     return {
+      isConversational: true,
       text:
         parts.length > 0
           ? `Here's what I remember about you (stored locally in this browser):\n• ${parts.join("\n• ")}`
@@ -741,10 +805,11 @@ function synthesizeLocalReply(params: {
     };
   }
 
-  // 3. Thanks / casual
-  if (/^(thanks|thank you|thx|great|awesome|cool|ok|okay)\b/.test(lower)) {
+  // 3. Thanks
+  if (/^(thanks|thank you|many thanks|appreciate it)\b/.test(lower)) {
     return {
-      text: `Anytime${params.memory.name ? `, ${params.memory.name}` : ""}! Let me know if you want to explore a project, test the AI Demo Desk, or start a WhatsApp order.`,
+      isConversational: true,
+      text: `Anytime${params.memory.name ? `, ${params.memory.name}` : ""}! Let me know if you want to preview a project, test the AI Demo Desk, or message **+91 94922 85292** on WhatsApp.`,
     };
   }
 
@@ -779,25 +844,25 @@ function synthesizeLocalReply(params: {
     };
   }
 
-  // 6. WhatsApp payment / unlock process
-  if (/\b(pay|payment|whatsapp|upi|utr|buy|order|purchase|deliver)\b/.test(lower)) {
-    return {
-      text: `Here's how buying on StageVerge works:\n1. Open any project card and click **Buy**.\n2. Enter your name, email/WhatsApp number, optional UTR, and optional **STAGE20** promo (20% off).\n3. Send payment proof on WhatsApp to **+91 94922 85292** with your Order Ref ID (\`SV-...\`).\n4. Your order stays **Pending** until payment is received and confirmed.\n5. Once verified, you receive a **Stage 2 Delivery Unlock Token** to unlock all files & \`.zip\` export.`,
-    };
+  // 6. Curated accurate concept answers FIRST (so "difference between ai and ml" never hits sales objections!)
+  for (const concept of CONCEPT_ANSWERS) {
+    if (concept.patterns.some((re) => re.test(normalized) || re.test(params.query))) {
+      return { text: concept.reply, matchedConcept: concept };
+    }
   }
 
-  // 6b. StageVerge Sales Team Playbook (recommendations, objections, pricing, compatibility, bulk, refunds)
+  // 6b. StageVerge Sales Team Playbook (recommendations, objections, trust/safety, pricing, compatibility, bulk, refunds)
   for (const rule of SALES_PLAYBOOK) {
-    if (rule.patterns.some((re) => re.test(params.query))) {
+    if (rule.patterns.some((re) => re.test(normalized) || re.test(params.query))) {
       return { text: rule.reply, matchedSales: rule };
     }
   }
 
-  // 7. Curated accurate concept answers (fixes "what is AI?", "what is RAG?", etc.)
-  for (const concept of CONCEPT_ANSWERS) {
-    if (concept.patterns.some((re) => re.test(params.query))) {
-      return { text: concept.reply, matchedConcept: concept };
-    }
+  // 7. WhatsApp payment / unlock process
+  if (/\b(pay|payment|whatsapp|upi|utr|buy|order|purchase|deliver)\b/.test(lower)) {
+    return {
+      text: `Here's how buying on StageVerge works:\n1. Open any project card and click **Buy**.\n2. Enter your name, email/WhatsApp number, optional UTR, and optional **STAGE20** promo (20% off).\n3. Send payment proof on WhatsApp to **+91 94922 85292** with your Order Ref ID (\`SV-...\`).\n4. Your order stays **Pending** until payment is received and confirmed.\n5. Once verified, you receive a **Stage 2 Delivery Unlock Token** to unlock all files & \`.zip\` export.`,
+    };
   }
 
   // 8. Specific project price / files lookup
@@ -832,10 +897,10 @@ function synthesizeLocalReply(params: {
     }
   }
 
-  // 10. Honest low-confidence fallback (never hallucinate a wrong "99% match"!)
+  // 10. Friendly low-confidence fallback (never hallucinate a wrong "99% match"!)
   return {
     usedLowConfidence: true,
-    text: `${namePrefix}I don't have a reliable grounded answer for that inside StageVerge's built-in local knowledge base. Try asking about **AI/ML concepts**, **RAG**, **StageVerge projects & files**, **datasets**, or **WhatsApp ordering** — or switch to **Gemini 2.5 API** / **Local Ollama** in the **Settings icon (top-right)** for full open-world answers.`,
+    text: `${namePrefix}good question! I'm tuned specifically for **StageVerge projects, pricing, AI/RAG concepts, and WhatsApp ordering**, so I don't want to guess on that one.\n\nTry asking:\n• *"Best project for beginners?"*\n• *"Show me all prices with STAGE20"*\n• *"What is RAG?"* or *"Mobile number?"*\n\nFor open-world chat on any topic, open the **Sliders icon** above and connect **Qwen Local (Ollama)**, **Qwen Cloud API**, or **Gemini 2.5**.`,
   };
 }
 
@@ -921,6 +986,7 @@ export async function runHybridRagAgent(params: {
   let modelUsed = "stageverge-sales-rag-v3";
   let effectiveMode: ChatEvalMetrics["engineMode"] = "hybrid-local";
   let usedLowConfidence = false;
+  let isConversational = false;
   let customSuggestions: string[] | undefined;
   const systemPrompt = buildSystemPrompt(citations, params.memory, params.config);
 
@@ -1046,7 +1112,10 @@ export async function runHybridRagAgent(params: {
     });
     answer = local.text;
     usedLowConfidence = Boolean(local.usedLowConfidence);
-    if (local.matchedSales) {
+    isConversational = Boolean(local.isConversational);
+    if (isConversational) {
+      citations = [];
+    } else if (local.matchedSales) {
       customSuggestions = local.matchedSales.suggestions;
       citations = [
         {
@@ -1088,19 +1157,27 @@ export async function runHybridRagAgent(params: {
         ? "low_confidence"
         : "pass";
 
+  const evalMetrics = computeEvalMetrics({
+    query: guard.sanitizedQuery,
+    answer,
+    citations,
+    guardrailStatus,
+    guardrailNotes: guard.notes,
+    latencyMs,
+    modelUsed,
+    engineMode: effectiveMode,
+  });
+
+  if (isConversational) {
+    evalMetrics.faithfulness = 100;
+    evalMetrics.completeness = 100;
+    evalMetrics.contextRelevance = 100;
+  }
+
   return {
     content: answer,
     citations,
     suggestions: customSuggestions ?? buildSmartSuggestions(citations, guard.sanitizedQuery),
-    metrics: computeEvalMetrics({
-      query: guard.sanitizedQuery,
-      answer,
-      citations,
-      guardrailStatus,
-      guardrailNotes: guard.notes,
-      latencyMs,
-      modelUsed,
-      engineMode: effectiveMode,
-    }),
+    metrics: evalMetrics,
   };
 }

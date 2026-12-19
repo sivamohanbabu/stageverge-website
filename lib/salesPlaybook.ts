@@ -33,7 +33,7 @@ export const SALES_PLAYBOOK: SalesPlaybookRule[] = [
     source: "sales/recommendations/beginner",
     projectId: "maker-marketplace",
     patterns: [
-      /\b(beginner|newbie|fresher|first project|easy|simple|start with|just starting|no experience)\b/i,
+      /\b(beginners?|newbies?|freshers?|first project|easy|simple|start with|just starting|no experience)\b/i,
     ],
     reply:
       "Great starting point! For beginners, I recommend one of these two **easy, portfolio-ready** starter kits:\n• **Design an onboarding flow that converts** — **₹1,299** (only **₹1,039** with `STAGE20`) · 4 files · 2.5 hrs · Great for UI/UX & Product roles.\n• **Launch a marketplace for makers** — **₹1,599** (only **₹1,279** with `STAGE20`) · 5 files · 3 hrs · Full React/TypeScript storefront.\n• **Build a personal finance dashboard** — **₹1,749** (only **₹1,399** with `STAGE20`) · 4 files · 3 hrs · Clean analytics UI.\n\nWant me to help you pick based on whether you're targeting **Frontend**, **Data**, or **AI** roles?",
@@ -159,7 +159,7 @@ export const SALES_PLAYBOOK: SalesPlaybookRule[] = [
     title: "What Makes StageVerge Different",
     source: "sales/value",
     patterns: [
-      /\b(why stageverge|difference|special|worth it|what do i get|whats included|what is included|benefits)\b/i,
+      /\b(why stageverge|stageverge.*difference|difference.*stageverge|special|worth it|what do i get|whats included|what is included|benefits)\b/i,
     ],
     reply:
       "When you unlock a StageVerge project, you get more than raw code:\n• **Inspectable starter architecture** (brief, outcomes, milestones, diagram flow)\n• **Clean modular files** with syntax-highlighted **File Explorer** + one-click **`.zip` export**\n• **Interactive AI Demo Desk** to practice RAG, Agent Tracing, and Skill Readiness\n• **Direct human support on WhatsApp** (**+91 94922 85292**) — no ticket queues or bots blocking you when you need help.",
